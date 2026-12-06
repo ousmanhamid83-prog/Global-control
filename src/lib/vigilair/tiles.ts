@@ -4,8 +4,18 @@ import { scanFlames } from "./flame";
 import { fusionnerCrans, garderTraces, mesurerTaches } from "./traces-gabarit";
 import { creerFile, type FileTuiles } from "./file-tuiles";
 import { couvre, type RectTuiles } from "./mosaique-couverture";
+import { cleProvenance, pasAuSol, type Provenance } from "./image-a-l-ecran";
+import { ZOOM_MAX_POLAIRE } from "./image-du-jour";
 
-export function satCredit(z: number, layer: SatLayer = "vis", meta?: SatMeta | null): string {
+/**
+ * Le crédit des couches autres que le visible, déduit du zoom et des métadonnées. Le visible, lui,
+ * est dit par ses tuiles (image-a-l-ecran) : la source et l'heure de prise de chaque tuile reçue.
+ */
+export function satCredit(
+  z: number,
+  layer: Exclude<SatLayer, "vis">,
+  meta?: SatMeta | null,
+): string {
   if (layer === "s2") {
     const src = meta?.s2Src;
     if (!src || src.includes("requise")) {
@@ -36,19 +46,8 @@ export function satCredit(z: number, layer: SatLayer = "vis", meta?: SatMeta | n
     }
     return `Nuit · ${meta?.nvSrc || "VIIRS Black Marble"} · ${age}`;
   }
-  if (layer === "rel") {
-    if (z > 16) return "Relief ombrage ~24 m · agrandi au-delà de z16";
-    return "Relief ombrage ~24 m · crêtes et cuvettes";
-  }
-  if (z >= 18) {
-    return "Esri World Imagery · 0,3–0,6 m · archive en ligne, pas une prise du jour";
-  }
-  if (z >= 11) {
-    return "Esri World Imagery · archive en ligne · sol lisible";
-  }
-  const age = meta?.visAt ? sceneAgeLabel(meta.visAt) : "pas de scène ≤ 60 min";
-  const src = meta?.visSrc || "Meteosat";
-  return `Photo ${src} · ${age} · reprise 15 min · max 60 min · ~1 km`;
+  if (z > 16) return "Relief ombrage ~24 m · agrandi au-delà de z16";
+  return "Relief ombrage ~24 m · crêtes et cuvettes";
 }
 
 /** GSD honnête par couche — IR/TH ne mentent pas en 10 m. */
@@ -74,16 +73,28 @@ export function layerGsd(layer: SatLayer, z: number, lat: number): GsdRead {
 }
 
 /** Photo géostationnaire : 1 km, pas le GSD du zoom. */
-export function liveGsd(
-  layer: SatLayer,
-  z: number,
-  lat: number,
-  _src?: string | null,
-): GsdRead {
+/** La résolution de l'archive au centre de la carte (SRC_RES de ses métadonnées), une fois lue. */
+let resolutionArchive: number | null = null;
+
+export function poserResolutionArchive(m: number | null): void {
+  resolutionArchive = m;
+}
+
+/**
+ * Le pas au sol de l'image à ce lieu : pour le visible, celui de la tuile reçue à cet endroit et
+ * de sa source (image-a-l-ecran) ; sans la longitude, celui du zoom seul.
+ */
+export function liveGsd(layer: SatLayer, z: number, lat: number, lon?: number): GsdRead {
   // Hors ligne, l'image affichée est la mosaïque locale : on lit son pas réel, pas celui du zoom.
   if (layer === "vis" && localDominant) return layerGsd(layer, Math.min(z, localMaxZ), lat);
-  if (layer === "vis" && z >= 11) return layerGsd(layer, z, lat);
-  if (layer === "vis") return { m: 1000, label: "GSD 1.0 km", vis: true };
+  if (layer === "vis") {
+    const via =
+      lon === undefined
+        ? undefined
+        : provenanceTuile(`vis/${z}/${lonToTileX(lon, z)}/${latToTileY(lat, z)}`)?.via;
+    const m = pasAuSol(via, visGsdM(z, lat), z <= ZOOM_MAX_POLAIRE, resolutionArchive);
+    return { m, label: `GSD ${formatGsdM(m)}`, vis: true };
+  }
   if (layer === "rel") return { m: 24, label: "GSD 24 m", vis: false };
   return layerGsd(layer, z, lat);
 }
@@ -526,9 +537,12 @@ const g = globalThis as unknown as {
   __vigilairInflight21?: Set<string>;
   __vigilairTileAttempts21?: Map<string, number>;
   __vigilairFileTuiles?: FileTuiles;
+  __vigilairProvenances?: Map<string, Provenance>;
 };
 
 const cache = (g.__vigilairTiles21 ??= new Map<string, CacheVal>());
+/** La source et l'heure de prise de chaque tuile reçue par la carte (« couche/z/x/y »). */
+const provenances = (g.__vigilairProvenances ??= new Map<string, Provenance>());
 const inflight = (g.__vigilairInflight21 ??= new Set<string>());
 const attempts = (g.__vigilairTileAttempts21 ??= new Map<string, number>());
 /** Quatre tuiles distantes en vol au plus : deux connexions restent à la console (file-tuiles). */
@@ -619,11 +633,55 @@ export function tuileEnFile(url: string, signal: AbortSignal): Promise<ArrayBuff
         return;
       }
       fetch(url, { signal })
-        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`tuile refusée (${r.status})`))))
+        .then((r) => {
+          noterProvenance(url, r.headers);
+          return r.ok ? r.arrayBuffer() : Promise.reject(new Error(`tuile refusée (${r.status})`));
+        })
         .then(resolve, reject)
         .finally(() => fileTuiles.finie());
     });
   });
+}
+
+/**
+ * Ce que le poste dit de la tuile (en-têtes X-AfriControl-Tile et X-AfriControl-Sat) : sa source et
+ * l'heure de sa prise. Sans en-tête (refus, panne), la tuile n'est plus dite d'aucune source.
+ */
+function noterProvenance(url: string, h: Headers) {
+  const cle = cleProvenance(url);
+  if (!cle) return;
+  provenances.delete(cle);
+  const via = h.get("X-AfriControl-Tile");
+  if (!via) return;
+  if (provenances.size >= 4000) provenances.delete(provenances.keys().next().value!);
+  provenances.set(cle, { via, prise: h.get("X-AfriControl-Sat") ?? "" });
+}
+
+/**
+ * Ce que la carte dit de son visible (image-a-l-ecran : source et heure de prise de ses tuiles),
+ * pour les bandeaux hors de la carte : ils disent la même chose qu'elle, pas une source supposée.
+ */
+let imageEcran = "";
+const ecouteImage = new Set<() => void>();
+
+export function publierImageALEcran(texte: string): void {
+  if (texte === imageEcran) return;
+  imageEcran = texte;
+  for (const l of ecouteImage) l();
+}
+
+export function imageALEcran(): string {
+  return imageEcran;
+}
+
+export function subscribeImageALEcran(l: () => void): () => void {
+  ecouteImage.add(l);
+  return () => ecouteImage.delete(l);
+}
+
+/** La source et l'heure de prise d'une tuile reçue (« couche/z/x/y »), si elle a été reçue. */
+export function provenanceTuile(cle: string): Provenance | undefined {
+  return provenances.get(cle);
 }
 
 function proxySrc(layer: SatLayer, z: number, x: number, y: number) {

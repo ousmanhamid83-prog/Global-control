@@ -19,7 +19,7 @@ import { TrackRail } from "@/components/vigilair/track-rail";
 import { WorldPhenomPanel } from "@/components/vigilair/world-phenom-panel";
 import { SCALE, type MapScale } from "@/lib/vigilair/geo";
 import { SAT_LAYERS, SAT_LAYER_LABEL, sceneAgeLabel } from "@/lib/vigilair/sat";
-import { coverBoard, formatGap, formatNeed, formatPx, lastPixelScan, liveGsd as readLiveGsd, localImageryDominant, pixelBudgetLine, pixelSpan, realDetectLine, realDetects, subscribeLocalImagery, subscribePixelScan, taskDeck } from "@/lib/vigilair/tiles";
+import { coverBoard, formatGap, formatNeed, formatPx, imageALEcran, lastPixelScan, liveGsd as readLiveGsd, localImageryDominant, pixelBudgetLine, pixelSpan, realDetectLine, realDetects, subscribeImageALEcran, subscribeLocalImagery, subscribePixelScan, taskDeck } from "@/lib/vigilair/tiles";
 import { useVigilair } from "@/lib/vigilair/store";
 import { cn } from "@/lib/utils";
 
@@ -64,9 +64,9 @@ function TaskDeck() {
   const viewOrigin = useVigilair((s) => s.viewOrigin);
   const capture = useVigilair((s) => s.capture);
   const scan = useSyncExternalStore(subscribePixelScan, lastPixelScan, lastPixelScan);
-  const satMeta = useVigilair((s) => s.satMeta);
   const lat = capture?.lat ?? viewOrigin.lat;
-  const gsd = readLiveGsd(satLayer, SCALE[mapScale].tileZ, lat, satMeta?.visSrc);
+  const lon = capture?.lon ?? viewOrigin.lon;
+  const gsd = readLiveGsd(satLayer, SCALE[mapScale].tileZ, lat, lon);
   const rows = taskDeck(gsd.m, satLayer);
   const measured = realDetects(scan);
   const cover = coverBoard(gsd.m, satLayer, scan.voiture);
@@ -232,16 +232,15 @@ export function CopView() {
     satLayer,
     SCALE[mapScale].tileZ,
     capture?.lat ?? viewOrigin.lat,
-    satMeta?.visSrc,
+    capture?.lon ?? viewOrigin.lon,
   );
   const pxHomme = pixelSpan(liveGsd.m, "homme");
   const pxVoiture = pixelSpan(liveGsd.m, "voiture");
   const pxPirogue = pixelSpan(liveGsd.m, "pirogue");
 
-  const k4Vis = mapScale === "k4" && satLayer === "vis";
   const identVis = mapScale === "ident" && satLayer === "vis";
-  const veilleVis = mapScale === "veille" && satLayer === "vis";
-  const approcheVis = mapScale === "approche" && satLayer === "vis";
+  // Le visible est dit par ses tuiles à l'écran (la ligne de la carte), pas par l'échelle choisie.
+  const imageEcran = useSyncExternalStore(subscribeImageALEcran, imageALEcran, () => "");
   const ageIso =
     satLayer === "ir"
       ? satMeta?.irAt
@@ -251,7 +250,7 @@ export function CopView() {
           ? satMeta?.nvAt
           : satLayer === "rel"
             ? satMeta?.relAt
-            : satMeta?.visAt;
+            : null;
   const ageSrc =
     satLayer === "ir"
       ? satMeta?.irSrc
@@ -261,7 +260,7 @@ export function CopView() {
           ? satMeta?.nvSrc
           : satLayer === "rel"
             ? satMeta?.relSrc
-            : satMeta?.visSrc;
+            : satMeta?.s2Src;
 
   const dim = watchMode && watchDimmed;
 
@@ -569,17 +568,15 @@ export function CopView() {
               <p className="max-w-md min-w-0 rounded-md bg-bg/85 px-2 py-1 text-xs leading-snug text-muted-foreground [@media(max-height:640px)]:hidden block">
                 {offline && satLayer === "vis"
                   ? `Hors ligne · mosaïque Sentinel-2 locale · ${liveGsd.label} · ni homme ni voiture à cette échelle`
-                  : k4Vis
-                  ? "Visible ~1 m · World Imagery · mosaïque archive · pas < 1 h"
-                  : identVis
-                  ? capture
-                    ? `Ident · ${liveGsd.label} · ${capture.title} · mosaïque World Imagery`
-                    : "Visible ident · voiture détection · pirogue reconnaissance · homme aucune · identification non atteinte"
-                  : veilleVis
-                    ? "Visible ≤ 50 m · Sentinel-2 · mosaïque · FTTJ 96 km"
-                    : approcheVis
-                    ? "Visible ≤ 50 m · Sentinel-2 · mosaïque · FTTJ 240 km"
-                    : satLayer === "nv"
+                  : satLayer === "vis"
+                  ? [
+                      identVis && capture ? `Ident · ${capture.title}` : null,
+                      imageEcran || "Image à l'écran : en chargement",
+                      liveGsd.label,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : satLayer === "nv"
                       ? ageSrc
                         ? `${ageSrc} · ${sceneAgeLabel(ageIso ?? null)} · natif z≤8`
                         : "Nuit VIIRS DNB · ~750 m · quotidien · natif z≤8"
@@ -589,9 +586,7 @@ export function CopView() {
                           ? ageSrc
                             ? `${ageSrc} · ${sceneAgeLabel(ageIso ?? null)} · ~1 km (pas 50 m public)`
                             : "IR / thermique ~1 km · nappe et massif"
-                          : ageSrc
-                            ? `${ageSrc} · ${sceneAgeLabel(ageIso ?? null)}`
-                            : "Visible mosaïque Sentinel-2 · pas géostationnaire 1 km"}
+                          : ageSrc || "Sentinel-2 · 10 m · clé Copernicus à configurer (Capteurs > Outils)"}
               </p>
             </div>
           </div>

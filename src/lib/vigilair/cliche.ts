@@ -2,13 +2,14 @@
  * Le CLICHÉ d'une capture en appui : l'imagerie du lieu où vole le drone, à l'heure de sa capture,
  * en 3 × 3 tuiles du zoom 14 (9,6 m par pixel à l'équateur, 2,4 km par tuile, 7 km de côté), le
  * drone marqué à sa position. C'est le LIEU, pas le drone : une mosaïque d'archive, pas une prise
- * du jour — le dossier le dit.
+ * du jour — le dossier le dit, avec sa vraie date de prise quand ses métadonnées la donnent.
  */
+import { dateJour, type DateArchive } from "./image-a-l-ecran.ts";
 
 /**
  * Zooms essayés, du plus fin au plus large : le 14, la capture « ≤ 10 m » de la console ; un lieu
- * sans imagerie au 14 en a souvent au 12 ou au 11. Pas plus large : sous le zoom 11, la couche
- * visible du poste sert l'image géostationnaire du moment, plus la mosaïque d'archive.
+ * sans imagerie au 14 en a souvent au 12 ou au 11. Pas plus large : sous le zoom 10, la couche
+ * visible du poste sert l'image du jour (polaires ou géostationnaire), plus la mosaïque d'archive.
  */
 export const ZOOMS_CLICHE = [14, 12, 11] as const;
 /** Les fournisseurs de la mosaïque, d'après l'en-tête X-AfriControl-Tile (tile-proxy.server.ts). */
@@ -57,4 +58,18 @@ export function planCliche(
     marque: { px: (fx - x0) * TUILE_PX, py: (fy - y0) * TUILE_PX },
     cotePx: n * TUILE_PX,
   };
+}
+
+/**
+ * La mosaïque en clair, datée par ses métadonnées au lieu du drone : « Mosaïque d'archive prise le
+ * 12 janv. 2024 (Vantor, 0,46 m) ». Sans métadonnées, elle le dit.
+ */
+export function priseArchive(prise: DateArchive | null): string {
+  if (!prise) return "Mosaïque d'archive, date de prise inconnue";
+  const details = [prise.fournisseur, prise.res && `${String(prise.res).replace(".", ",")} m`]
+    .filter(Boolean)
+    .join(", ");
+  const entre = details ? ` (${details})` : "";
+  if (!prise.date) return `Mosaïque d'archive${entre}, date de prise non publiée par Esri`;
+  return `Mosaïque d'archive prise le ${dateJour(prise.date)}${entre}`;
 }

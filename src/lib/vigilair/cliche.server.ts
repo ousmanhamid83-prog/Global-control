@@ -11,6 +11,7 @@
 import { createHash } from "node:crypto";
 import { COTE_CLICHE, planCliche, SOURCES_CLICHE, ZOOMS_CLICHE } from "./cliche.ts";
 import { tailleJpeg, type ClichePdf } from "./evidence-pdf.ts";
+import type { DateArchive } from "./image-a-l-ecran.ts";
 
 export type Cliche = Omit<ClichePdf, "legende"> & {
   z: number;
@@ -18,6 +19,8 @@ export type Cliche = Omit<ClichePdf, "legende"> & {
   sha256: string;
   /** D'où viennent les tuiles (en-tête X-AfriControl-Tile, en clair), sans doublon. */
   sources: string[];
+  /** La date de prise de la mosaïque au lieu du drone, à ce zoom (métadonnées Esri), si on la sait. */
+  prise: DateArchive | null;
 };
 
 /** Une tuile de la couche visible de la carte, comme serveTile la rend. */
@@ -26,11 +29,25 @@ export type ServirTuile = (z: number, x: number, y: number) => Promise<Response>
 const servirCarte: ServirTuile = async (z, x, y) =>
   (await import("./tile-proxy.server.ts")).serveTile(z, x, y, "vis");
 
+/** La date de prise de la mosaïque à un lieu et à un niveau de tuile. */
+export type DaterArchive = (lat: number, lon: number, z: number) => Promise<DateArchive | null>;
+
+const daterArchive: DaterArchive = async (lat, lon, z) =>
+  (await import("./archive-date.server.ts")).dateArchive(lat, lon, z);
+
 export async function composerCliche(
   lat: number,
   lon: number,
   servir: ServirTuile = servirCarte,
+  dater: DaterArchive = daterArchive,
 ): Promise<Cliche | null> {
+  const retenu = await choisirZoom(lat, lon, servir);
+  // Daté une fois, au zoom retenu, à la position du drone ; sans réponse, la date reste inconnue.
+  if (retenu) retenu.prise = await dater(lat, lon, retenu.z).catch(() => null);
+  return retenu;
+}
+
+async function choisirZoom(lat: number, lon: number, servir: ServirTuile): Promise<Cliche | null> {
   let meilleur: Cliche | null = null;
   for (const z of ZOOMS_CLICHE) {
     const plan = planCliche(lat, lon, z);
@@ -62,6 +79,7 @@ export async function composerCliche(
           }),
         ),
       ],
+      prise: null,
     };
     // La moitié du lieu au moins : ce zoom suffit. Sinon le suivant, plus large, en dira peut-être
     // davantage ; en mer ou sur une côte, aucun n'y arrive, et le plus fourni est gardé.

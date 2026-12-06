@@ -30,6 +30,7 @@ import {
   mesureGeo,
   nosDronesGeo,
   pistesGeo,
+  porteeGeo,
   secondesVecteur,
   suivieGeo,
   tracesGeo,
@@ -90,6 +91,12 @@ import {
   type MapScale,
 } from "@/lib/vigilair/geo";
 import { HYDRO, hydroKm, waterAt } from "@/lib/vigilair/hydro";
+import {
+  resumeImagerie,
+  type ArchiveAuCentre,
+  type DateArchive,
+  type Provenance,
+} from "@/lib/vigilair/image-a-l-ecran";
 import { positionAntenne } from "@/lib/vigilair/image-poste";
 import { LAKE_ROUTES, routeKm } from "@/lib/vigilair/lake-routes";
 import { MINES } from "@/lib/vigilair/mines";
@@ -109,6 +116,9 @@ import {
   modeleTuiles,
   mosaiqueCouvre,
   pixelClassLabel,
+  poserResolutionArchive,
+  publierImageALEcran,
+  provenanceTuile,
   satCredit,
   scanCenterTile,
   signalerImagerieLocale,
@@ -121,6 +131,15 @@ import { cn } from "@/lib/utils";
 
 /** Sans image du poste encore : l'antenne par défaut (FTTJ). */
 const ANTENNE_INCONNUE = positionAntenne(null, undefined);
+
+/** L'écran radar : l'antenne du poste et la portée choisie (km). */
+export type Portee = { lat: number; lon: number; km: number };
+
+/** L'antenne au centre, la portée entière à l'écran : son diamètre, et la place des relèvements. */
+function vuePortee(p: Portee, div: HTMLElement): { center: [number, number]; zoom: number } {
+  const cote = Math.min(div.clientWidth || 1000, div.clientHeight || 700);
+  return { center: [p.lon, p.lat], zoom: zoomPourLargeur(p.km * 2.3, cote, p.lat) };
+}
 
 /** Une tuile vide (PNG 1×1 transparent) : ce que rend la mosaïque là où elle n'a rien, sans requête. */
 const PNG_VIDE = Uint8Array.from(
@@ -209,7 +228,7 @@ function lirePointeur(c: CarteGL, x: number, y: number): Pointeur {
   return {
     coord: formatCoord(geo.lat, geo.lng),
     mgrs: mgrsCompact(geo.lat, geo.lng, zoom >= Z.proche ? 5 : 4),
-    gsd: liveGsd(st.satLayer, niveauTuile(st.satLayer, zoom), geo.lat, st.satMeta?.visSrc).label,
+    gsd: liveGsd(st.satLayer, niveauTuile(st.satLayer, zoom), geo.lat, geo.lng).label,
     note: mine
       ? `${mine.short} · périmètre · pas un homme`
       : pic
@@ -282,6 +301,63 @@ function cliquer(c: CarteGL, e: MapMouseEvent, choisir: (id: string | null) => v
   choisir(piste ? String(piste.properties.id) : null);
 }
 
+/** Ce que disent d'elles les tuiles de la couche à l'écran (source, heure de prise), reçues. */
+function provenancesALEcran(c: CarteGL, couche: SatLayer, z: number): Provenance[] {
+  const b = c.getBounds();
+  const n = 2 ** z;
+  const borne = (v: number) => Math.max(0, Math.min(n - 1, v));
+  const [x0, x1] = [borne(lonToTileX(b.getWest(), z)), borne(lonToTileX(b.getEast(), z))];
+  const [y0, y1] = [borne(latToTileY(b.getNorth(), z)), borne(latToTileY(b.getSouth(), z))];
+  const provs: Provenance[] = [];
+  for (let x = x0; x <= x1; x++) {
+    for (let y = y0; y <= y1; y++) {
+      const p = provenanceTuile(`${couche}/${z}/${x}/${y}`);
+      if (p) provs.push(p);
+    }
+  }
+  return provs;
+}
+
+/**
+ * La date de prise de l'archive au centre (métadonnées Esri, lues par le poste) : demandée une fois
+ * la vue posée (deux tours de suite au même endroit), une seule fois par lieu et par niveau.
+ */
+const archiveAuCentre: { vu: string; demande: string; valeur: ArchiveAuCentre } = {
+  vu: "",
+  demande: "",
+  valeur: "lecture",
+};
+
+function dateArchiveAuCentre(lat: number, lon: number, z: number): ArchiveAuCentre {
+  const cle = `${z}/${lat.toFixed(2)}/${lon.toFixed(2)}`;
+  if (cle === archiveAuCentre.demande) return archiveAuCentre.valeur;
+  if (cle !== archiveAuCentre.vu) {
+    archiveAuCentre.vu = cle;
+    return "lecture";
+  }
+  archiveAuCentre.demande = cle;
+  archiveAuCentre.valeur = "lecture";
+  fetch(`/api/imagerie-date?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&z=${z}`)
+    .then((r) => (r.ok ? r.json() : null))
+    .then((j: { archive?: DateArchive | null } | null) => j?.archive ?? null)
+    .catch(() => null)
+    .then((valeur) => {
+      if (archiveAuCentre.demande !== cle) return;
+      archiveAuCentre.valeur = valeur;
+      poserResolutionArchive(valeur?.res ?? null);
+    });
+  return "lecture";
+}
+
+/** Le crédit du visible : ce que montrent ses tuiles à l'écran, et quand chacune a été prise. */
+function creditVisible(c: CarteGL, z: number, centre: { lat: number; lng: number }): string {
+  const provs = provenancesALEcran(c, "vis", z);
+  const archive = provs.some((p) => /ESRI|CLARITY/.test(p.via))
+    ? dateArchiveAuCentre(centre.lat, centre.lng, z)
+    : null;
+  return resumeImagerie(provs, Date.now(), archive) || "Image à l'écran : en chargement";
+}
+
 /** Un tour : les vraies données du poste, remises à la carte (elle redessine ce qui a changé). */
 function mettreAJour(
   c: CarteGL,
@@ -289,7 +365,12 @@ function mettreAJour(
   fonds: Map<string, string>,
   imagerie: { ok: number; ko: number },
   poserLegende: (l: { echelle: string; credit: string }) => void,
-  vue: { selectedId: string | null; fr24: boolean; scale: MapScale | undefined },
+  vue: {
+    selectedId: string | null;
+    fr24: boolean;
+    scale: MapScale | undefined;
+    portee: Portee | undefined;
+  },
 ) {
   const st = useVigilair.getState();
   const { selectedId: sel, fr24: detail, scale: forcee } = vue;
@@ -340,8 +421,11 @@ function mettreAJour(
   const visibles = peekTracks().filter((t) => trackVisible(t, sel));
   const allure = (t: Track) => allureDe(t, symboles, p);
   const large = zoom < Z.large;
-  donner("traces", tracesGeo(visibles, allure));
-  donner("vecteurs", vecteursGeo(visibles, secondesVecteur(largeurKm), allure));
+  // L'écran radar suit ses réglages : trajectoires, étiquettes, vecteur en minutes (0 : aucun).
+  const radar = vue.portee ? st.ppi : null;
+  donner("traces", radar && !radar.trails ? collection([]) : tracesGeo(visibles, allure));
+  const vec = radar ? radar.timeVector * 60 : secondesVecteur(largeurKm);
+  donner("vecteurs", vec > 0 ? vecteursGeo(visibles, vec, allure) : collection([]));
   donner(
     "pistes",
     pistesGeo(visibles, {
@@ -349,6 +433,7 @@ function mettreAJour(
       large,
       symboles,
       detaillee: detail || zoom >= Z.proche,
+      etiquettes: radar ? radar.labels : true,
       allure,
       ami: isFriend,
       plateforme: (t) => PLATFORM_BY_ID[t.truePlatformId],
@@ -484,7 +569,16 @@ function mettreAJour(
         ? st.viewOrigin
         : HOME
       : (pic?.antenne ?? ANTENNE_INCONNUE);
-  donner("anneaux", sc === "monde" ? collection([]) : anneauxGeo(autour, SCALE[sc].rings));
+  // L'écran radar : ses anneaux et relèvements se lisent sur l'imagerie, même claire.
+  c.setPaintProperty("anneaux", "line-opacity", vue.portee ? 0.5 : 0.16);
+  donner(
+    "anneaux",
+    vue.portee
+      ? porteeGeo(vue.portee, vue.portee.km)
+      : sc === "monde"
+        ? collection([])
+        : anneauxGeo(autour, SCALE[sc].rings),
+  );
   donner("mesure", mesureGeo(copHud.a, copHud.b, st.copTool === "mesure" ? copHud.cursor : null));
 
   // Analyse des pixels de l'image au centre (bandeau « poste de tâche ») et légende sous la carte.
@@ -502,10 +596,19 @@ function mettreAJour(
       }),
     );
   } else donner("pixels", collection([]));
-  const gsd = liveGsd(couche, zTuile, centre.lat, st.satMeta?.visSrc);
-  const vec = secondesVecteur(largeurKm);
-  const echelle = `${SCALE[sc].label} · ${gsd.label} · vecteur ${vec < 60 ? `${vec} s` : `${vec / 60} min`}`;
-  const credit = locale ? LOCAL_CREDIT : satCredit(zTuile, couche, st.satMeta);
+  const gsd = liveGsd(couche, zTuile, centre.lat, centre.lng);
+  const nomVue = vue.portee
+    ? `Portée ${vue.portee.km.toLocaleString("fr-FR")} km`
+    : SCALE[sc].label;
+  const vecteur =
+    vec <= 0 ? "sans vecteur" : `vecteur ${vec < 60 ? `${vec} s` : `${vec / 60} min`}`;
+  const echelle = `${nomVue} · ${gsd.label} · ${vecteur}`;
+  const credit = locale
+    ? LOCAL_CREDIT
+    : couche === "vis"
+      ? creditVisible(c, zTuile, centre)
+      : satCredit(zTuile, couche, st.satMeta);
+  if (couche === "vis") publierImageALEcran(credit);
   poserLegende({ echelle, credit });
   const div = c.getContainer();
   div.dataset.pistes = String(visibles.length);
@@ -513,6 +616,8 @@ function mettreAJour(
   div.dataset.fonds = String(aPoser.length);
   div.dataset.zoom = zoom.toFixed(4);
   div.dataset.centre = `${centre.lat.toFixed(7)},${centre.lng.toFixed(7)}`;
+  // L'imagerie seule : les données (pistes, anneaux…) se redonnent à chaque tour, sans fin.
+  div.dataset.tuiles = c.isSourceLoaded(`imagerie-${couche}`) ? "chargees" : "en-cours";
 }
 
 /**
@@ -589,12 +694,15 @@ export function Carte({
   className,
   scale: scaleProp,
   fr24 = false,
+  portee,
 }: {
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   className?: string;
   scale?: MapScale;
   fr24?: boolean;
+  /** L'écran radar : la carte centrée sur l'antenne, la portée entière visible, ses anneaux. */
+  portee?: Portee;
 }) {
   const storeScale = useVigilair((s) => s.mapScale);
   const scale = scaleProp ?? storeScale;
@@ -607,8 +715,8 @@ export function Carte({
   const [legende, setLegende] = useState({ echelle: "", credit: "" });
   const [pointeur, setPointeur] = useState<Pointeur | null>(null);
   // Ce que lisent les rappels de la carte : toujours la dernière valeur, sans recréer la carte.
-  const courant = useRef({ selectedId, onSelect, fr24, scale, forcee: scaleProp });
-  courant.current = { selectedId, onSelect, fr24, scale, forcee: scaleProp };
+  const courant = useRef({ selectedId, onSelect, fr24, scale, forcee: scaleProp, portee });
+  courant.current = { selectedId, onSelect, fr24, scale, forcee: scaleProp, portee };
 
   useEffect(() => {
     let fini = false;
@@ -636,6 +744,12 @@ export function Carte({
       const st = useVigilair.getState();
       const sc = courant.current.scale;
       const centre = isHiResScale(sc) ? st.viewOrigin : HOME;
+      const depart = courant.current.portee
+        ? vuePortee(courant.current.portee, div)
+        : {
+            center: [centre.lon, centre.lat] as [number, number],
+            zoom: zoomPourLargeur(SCALE[sc].sizeKm, div.clientWidth || 1000, centre.lat),
+          };
       const etendue = etendueMosaique();
       let versionMosaique = etendue.rects.length;
       try {
@@ -646,8 +760,7 @@ export function Carte({
             zMax: etendue.zMax,
             version: versionMosaique,
           }),
-          center: [centre.lon, centre.lat],
-          zoom: zoomPourLargeur(SCALE[sc].sizeKm, div.clientWidth || 1000, centre.lat),
+          ...depart,
           minZoom: 0.3,
           maxZoom: 20,
           attributionControl: false,
@@ -742,15 +855,24 @@ export function Carte({
   }, []);
 
   // Une échelle choisie (bouton, raccourci, foyer d'une mine) : la carte s'y place ; la molette reste libre.
+  const enPortee = portee != null;
   useEffect(() => {
     const c = carteRef.current;
-    if (!c || etat !== "prete") return;
+    if (!c || etat !== "prete" || enPortee) return;
     const centre = isHiResScale(scale) ? viewOrigin : HOME;
     c.jumpTo({
       center: [centre.lon, centre.lat],
       zoom: zoomPourLargeur(SCALE[scale].sizeKm, c.getContainer().clientWidth || 1000, centre.lat),
     });
-  }, [scale, viewOrigin, etat]);
+  }, [scale, viewOrigin, etat, enPortee]);
+
+  // L'écran radar : à chaque portée choisie (ou l'antenne déplacée), toute la portée à l'écran.
+  const [pLat, pLon, pKm] = [portee?.lat, portee?.lon, portee?.km];
+  useEffect(() => {
+    const c = carteRef.current;
+    if (!c || etat !== "prete" || pLat == null || pLon == null || pKm == null) return;
+    c.jumpTo(vuePortee({ lat: pLat, lon: pLon, km: pKm }, c.getContainer()));
+  }, [pLat, pLon, pKm, etat]);
 
   // La couche d'imagerie choisie, seule visible (la mosaïque locale ne sert que le visible).
   useEffect(() => {
@@ -808,7 +930,7 @@ export function Carte({
           </span>
           <span
             data-carte-credit
-            className="w-fit max-w-full truncate rounded-sm bg-bg/80 px-1.5 py-0.5"
+            className="line-clamp-2 w-fit max-w-full rounded-sm bg-bg/80 px-1.5 py-0.5"
           >
             {legende.credit}
           </span>

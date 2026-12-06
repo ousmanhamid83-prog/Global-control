@@ -126,6 +126,8 @@ export function pistesGeo(
     large: boolean;
     symboles: boolean;
     detaillee: boolean;
+    /** Étiquettes éteintes (écran radar) : seule la piste suivie garde la sienne. */
+    etiquettes?: boolean;
     allure: (t: Track) => Allure;
     ami: (t: Track) => boolean;
     plateforme: (t: Track) => { name: string; uasClass: string } | undefined;
@@ -136,7 +138,8 @@ export function pistesGeo(
     const a = o.allure(t);
     const sel = t.id === o.selectedId || t.locked;
     const drone = droneDeclare(t) !== null;
-    const discrete = o.large && o.ami(t) && !sel && !t.emergency && !drone;
+    const discrete =
+      (o.large && o.ami(t) && !sel && !t.emergency && !drone) || (o.etiquettes === false && !sel);
     const [l1, l2] = discrete ? ["", ""] : etiquettePiste(t, o.plateforme(t), o.detaillee);
     features.push(
       point(t.lat, t.lon, {
@@ -230,6 +233,71 @@ export function anneauxGeo(
     });
     const nord = pointA(centre.lat, centre.lon, 0, r);
     features.push(point(nord.lat, nord.lon, { km: r, nom: `${r} km` }));
+  }
+  return collection(features);
+}
+
+/**
+ * Un trait coupé là où il passe l'antiméridien : sans cela, la carte le relierait d'un bord du
+ * monde à l'autre. Un anneau qui entoure un pôle s'y coupe aussi, proprement.
+ */
+export function troncons(points: readonly Position[]): Position[][] {
+  const out: Position[][] = [];
+  let courant: Position[] = [];
+  for (const p of points) {
+    const prec = courant.at(-1);
+    if (prec && Math.abs(p[0] - prec[0]) > 180) {
+      if (courant.length > 1) out.push(courant);
+      courant = [];
+    }
+    courant.push(p);
+  }
+  if (courant.length > 1) out.push(courant);
+  return out;
+}
+
+/** Les relèvements vrais tracés sur la portée du radar, tous les 30°. */
+export const RELEVEMENTS_PORTEE = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330] as const;
+
+/** « 12,5 km », « 250 km », « 2 500 km » : une distance d'anneau, en clair. */
+function kmAnneau(km: number): string {
+  const v = km < 100 ? Math.round(km * 10) / 10 : Math.round(km);
+  return `${v.toLocaleString("fr-FR").replace(/\u202f/g, " ")} km`;
+}
+
+/**
+ * La portée du radar du poste, à la vraie échelle sur la carte : quatre anneaux au sol (le quart,
+ * la moitié, les trois quarts et la portée), nommés en km au relèvement 45° comme sur l'écran
+ * radar, et un rayon tous les 30° de relèvement vrai, de 8 % à 100 % de la portée, nommé juste
+ * au-delà du bord (« N », « 030 »…). Rien n'y tourne : le poste n'a pas de radar primaire.
+ */
+export function porteeGeo(centre: { lat: number; lon: number }, km: number): Collection {
+  const features: Trait[] = [];
+  const traits = (pts: Position[], p: Trait["properties"]) => {
+    for (const t of troncons(pts)) {
+      features.push({
+        type: "Feature",
+        geometry: { type: "LineString", coordinates: t },
+        properties: p,
+      });
+    }
+  };
+  for (const f of [0.25, 0.5, 0.75, 1]) {
+    const r = km * f;
+    traits(cercle(centre.lat, centre.lon, r, 192), { km: r });
+    const nom = pointA(centre.lat, centre.lon, 45, r);
+    features.push(point(nom.lat, nom.lon, { km: r, nom: kmAnneau(r) }));
+  }
+  for (const cap of RELEVEMENTS_PORTEE) {
+    const pas: Position[] = [];
+    for (let i = 0; i <= 24; i++) {
+      const q = pointA(centre.lat, centre.lon, cap, km * (0.08 + (0.92 * i) / 24));
+      pas.push([q.lon, q.lat]);
+    }
+    traits(pas, { cap });
+    const bord = pointA(centre.lat, centre.lon, cap, km * 1.05);
+    const nom = cap === 0 ? "N" : String(cap).padStart(3, "0");
+    features.push(point(bord.lat, bord.lon, { cap, nom }));
   }
   return collection(features);
 }

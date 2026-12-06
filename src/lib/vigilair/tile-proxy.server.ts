@@ -1,7 +1,17 @@
 /** Proxy tuiles same-origin : NASA / EUMETSAT voient l'IP serveur, jamais celle du poste. */
 
 import { AsyncLocalStorage } from "node:async_hooks";
+import { createHash } from "node:crypto";
 import { tileToLat, tileToLon } from "./geo";
+import {
+  EMPREINTE_TUILE_VIDE_GIBS,
+  hauteurSoleil,
+  joursPolaires,
+  POLAIRES,
+  SOLEIL_MIN_VISIBLE,
+  TAILLE_TUILE_VIDE_GIBS,
+  ZOOM_MAX_POLAIRE,
+} from "./image-du-jour.ts";
 import { enTeteSur } from "./entete-http.ts";
 import { lireTuileLocale } from "./mosaique-locale.server.ts";
 import {
@@ -16,6 +26,8 @@ import { UA_POSTE as UA } from "./agent-http";
 import { creerDisjoncteur, type Disjoncteur } from "./disjoncteur.ts";
 
 const GIBS = "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best";
+/** Le WMS de GIBS : il rend n'importe quelle emprise, au-delà du niveau 7 des tuiles GOES et Himawari. */
+const GIBS_WMS = "https://gibs.earthdata.nasa.gov/wms/epsg3857/best/wms.cgi";
 const EUM = "https://view.eumetsat.int/geoserver/wms";
 const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile";
 const CLARITY =
@@ -76,7 +88,6 @@ const meta = (g.__vigilairSatMeta ??= {
   thAt: null,
   nvAt: null,
   relAt: null,
-  visSrc: "",
   s2Src: "",
   irSrc: "",
   thSrc: "",
@@ -288,11 +299,10 @@ function newer(a: string | null, b: string): boolean {
 function note(layer: SatLayer, scene: string, src: string) {
   if (!scene) return;
   const iso = scene.endsWith("Z") ? scene : `${scene}Z`;
+  // Le visible : son heure la plus récente seulement (la veille passe à l'IR quand elle vieillit) ;
+  // sa source se lit tuile par tuile (image-a-l-ecran).
   if (layer === "vis") {
-    if (newer(meta.visAt, iso)) {
-      meta.visAt = iso;
-      meta.visSrc = src;
-    }
+    if (newer(meta.visAt, iso)) meta.visAt = iso;
   } else if (layer === "s2") {
     if (newer(meta.s2At, iso)) {
       meta.s2At = iso;
@@ -344,6 +354,22 @@ async function gibsGeo(
   if (z < 1 || z > Number(matrix.replace(/\D/g, "") || 7)) return null;
   for (const slot of slots) {
     const url = `${GIBS}/${layer}/default/${slot}/${matrix}/${z}/${y}/${x}.png`;
+    const got = await fetchImg(url);
+    if (got) return { ...got, slot };
+  }
+  return null;
+}
+
+/**
+ * Une image géostationnaire de GIBS aux zooms 8 et 9, agrandie par son WMS depuis ses 1 à 2 km.
+ * Mesuré le 5 décembre 2026 à 22 h 40 UTC sur Sydney au zoom 9 : l'image de 21 h 40 rendue
+ * (6 172 octets), les créneaux plus récents encore vides (334 octets, écartés par MIN_BYTES).
+ */
+async function gibsGeoWms(layer: string, z: number, x: number, y: number, slots: string[]) {
+  for (const slot of slots) {
+    const url =
+      `${GIBS_WMS}?SERVICE=WMS&REQUEST=GetMap&VERSION=1.3.0&LAYERS=${layer}&STYLES=` +
+      `&CRS=EPSG:3857&BBOX=${bbox3857(z, x, y)}&WIDTH=256&HEIGHT=256&FORMAT=image/png&TIME=${slot}`;
     const got = await fetchImg(url);
     if (got) return { ...got, slot };
   }
@@ -518,50 +544,77 @@ async function reliefTile(z: number, x: number, y: number) {
   ).then((got) => (got ? { ...got, src: "ASTER GDEM ombrage ~30 m" } : null));
 }
 
+/** La tuile noire que GIBS rend sans donnée : reconnue à son empreinte (image-du-jour.ts). */
+function tuileVideGibs(bytes: Uint8Array): boolean {
+  return (
+    bytes.byteLength === TAILLE_TUILE_VIDE_GIBS &&
+    createHash("sha256").update(bytes).digest("hex") === EMPREINTE_TUILE_VIDE_GIBS
+  );
+}
+
+/**
+ * L'image du JOUR des satellites polaires à cette tuile : le passage le plus récent en ligne, du
+ * premier satellite qui en a un (image-du-jour.ts). Son heure est celle du passage, estimée à la
+ * longitude de la tuile, pas l'heure de la requête.
+ */
+async function jourPolaire(z: number, x: number, y: number) {
+  if (z < 1 || z > ZOOM_MAX_POLAIRE) return null;
+  for (const { date, passage } of joursPolaires(Date.now(), tileLon(z, x))) {
+    for (const p of POLAIRES) {
+      const url = `${GIBS}/${p.couche}/default/${date}/GoogleMapsCompatible_Level${ZOOM_MAX_POLAIRE}/${z}/${y}/${x}.jpg`;
+      const got = await fetchImg(url);
+      if (!got || tuileVideGibs(got.bytes)) continue;
+      const slot = new Date(passage).toISOString().replace(/\.\d{3}Z$/, "Z");
+      return { bytes: got.bytes, via: p.via, src: p.nom, slot, passage };
+    }
+  }
+  return null;
+}
+
+/** L'image de l'heure (géostationnaire) à cette tuile, si elle a au plus une heure. */
+async function geoFrais(z: number, x: number, y: number, slots: string[]) {
+  const geo = await geoVisible(z, x, y, slots);
+  if (!geo) return null;
+  const stamp = geo.slot || geo.scene;
+  const t = Date.parse(stamp);
+  if (Number.isFinite(t) && Date.now() - t > 60 * 60 * 1000) return null;
+  return { ...geo, stamp };
+}
+
+/**
+ * De jour, l'image de l'heure (géostationnaire) d'abord jusqu'au zoom 7 ; au-delà, agrandie de
+ * 1 à 2 km, elle n'est que floue : l'image du jour des polaires passe devant, tant qu'elle a moins
+ * de 24 h.
+ */
+const ZOOM_MAX_GEO = 7;
+const VINGT_QUATRE_H = 24 * 60 * 60 * 1000;
+/** À partir de ce zoom, plus aucune image du jour n'est assez fine : l'archive, datée. */
+const ZOOM_ARCHIVE = ZOOM_MAX_POLAIRE + 1;
+
 async function geoVisible(z: number, x: number, y: number, slots: string[]) {
   const lat = tileLat(z, y);
   if (Math.abs(lat) > 65) return null;
   const bird = birdOf(tileLon(z, x));
-  if (bird === "mtg" && z <= 18) {
+  if (bird === "mtg") {
+    if (z > 18) return null;
     const mtg = await eumTile("mtg_fd:rgb_geocolour", z, x, y, slots);
     if (mtg) return { ...mtg, src: "Meteosat MTG GeoColour" };
     const msg = await eumTile("msg_fes:rgb_natural", z, x, y, slots);
     if (msg) return { ...msg, src: "Meteosat MSG naturel" };
+    return null;
   }
-  if (bird === "goese" && z <= 7) {
-    const g16 = await gibsGeo(
-      "GOES-East_ABI_GeoColor",
-      "GoogleMapsCompatible_Level7",
-      z,
-      x,
-      y,
-      slots,
-    );
-    if (g16) return { ...g16, src: "GOES-Est GeoColor" };
-  }
-  if (bird === "goesw" && z <= 7) {
-    const g18 = await gibsGeo(
-      "GOES-West_ABI_GeoColor",
-      "GoogleMapsCompatible_Level7",
-      z,
-      x,
-      y,
-      slots,
-    );
-    if (g18) return { ...g18, src: "GOES-Ouest GeoColor" };
-  }
-  if (bird === "hima" && z <= 7) {
-    const hi = await gibsGeo(
-      "Himawari_AHI_Band3_Red_Visible_1km",
-      "GoogleMapsCompatible_Level7",
-      z,
-      x,
-      y,
-      slots,
-    );
-    if (hi) return { ...hi, src: "Himawari visible" };
-  }
-  return null;
+  const gibs = {
+    goese: { couche: "GOES-East_ABI_GeoColor", src: "GOES-Est GeoColor" },
+    goesw: { couche: "GOES-West_ABI_GeoColor", src: "GOES-Ouest GeoColor" },
+    hima: { couche: "Himawari_AHI_Band3_Red_Visible_1km", src: "Himawari visible" },
+  }[bird];
+  const got =
+    z <= 7
+      ? await gibsGeo(gibs.couche, "GoogleMapsCompatible_Level7", z, x, y, slots)
+      : z <= ZOOM_MAX_POLAIRE
+        ? await gibsGeoWms(gibs.couche, z, x, y, slots)
+        : null;
+  return got ? { ...got, src: gibs.src } : null;
 }
 
 async function geoInfrared(z: number, x: number, y: number, slots: string[]) {
@@ -623,6 +676,8 @@ function ttlOf(via: string): number {
   if (via === "LOCAL") return 12 * 60 * 60 * 1000;
   if (via === "S2" || via === "ESRI" || via === "CLARITY") return 6 * 60 * 60 * 1000;
   if (via === "S2LIVE") return 3 * 60 * 60 * 1000;
+  // L'image du jour d'un polaire : le passage suivant peut arriver dans l'heure.
+  if (via.startsWith("VIIRS") || via.startsWith("MODIS")) return 60 * 60 * 1000;
   if (via === "GDEM" || via === "BMARBLE" || via === "CITY") return 12 * 60 * 60 * 1000;
   return DAILY_TTL;
 }
@@ -672,7 +727,7 @@ async function serveTileInner(z: number, x: number, y: number, layer: SatLayer):
   const slots = tenMinSlots();
 
   if (layer === "vis") {
-    if (z >= 11) {
+    if (z >= ZOOM_ARCHIVE) {
       // World Imagery d'abord : comparé en réel sur N'Djamena au zoom 19, il est nettement plus
       // précis que Clarity (désormais redirigé vers Wayback, une version plus ancienne et voilée).
       // Clarity ne sert qu'en secours, si World Imagery ne répond pas ou n'a pas la tuile.
@@ -696,18 +751,41 @@ async function serveTileInner(z: number, x: number, y: number, layer: SatLayer):
       //    proprement aveugle.
       return sansImagerie();
     }
-    const geo = await geoVisible(z, x, y, slots);
-    if (geo) {
-      const stamp = geo.slot || geo.scene;
-      const t = Date.parse(stamp);
-      if (!Number.isFinite(t) || Date.now() - t <= 60 * 60 * 1000) {
-        note("vis", stamp, geo.src);
-        remember(key, geo.bytes, "GEO", stamp);
-        return img(geo.bytes, "GEO", stamp);
-      }
+    // Imagerie de moins de 24 h sur tous les continents. Aux zooms larges, l'image de l'heure
+    // (géostationnaire, 10 min) ; aux zooms moyens, et là où le géostationnaire ne voit pas (au-delà
+    // de 65° de latitude), l'image du jour des polaires. Mesuré le 5 décembre 2026 avant ce
+    // changement : au zoom 9, l'Amérique, l'Asie et l'Océanie restaient vides (9 tuiles sur 9), et
+    // le Svalbard vide jusqu'au zoom 9.
+    const geoServi = (geo: NonNullable<Awaited<ReturnType<typeof geoFrais>>>) => {
+      note("vis", geo.stamp, geo.src);
+      remember(key, geo.bytes, "GEO", geo.stamp);
+      return img(geo.bytes, "GEO", geo.stamp);
+    };
+    const jourServi = (jour: NonNullable<Awaited<ReturnType<typeof jourPolaire>>>) => {
+      note("vis", jour.slot, `${jour.src}, passage`);
+      remember(key, jour.bytes, jour.via, jour.slot);
+      return img(jour.bytes, jour.via, jour.slot);
+    };
+    // De nuit au centre de la tuile, l'image de l'heure est sombre ou noire : le dernier passage
+    // de jour d'abord, l'image de l'heure ensuite.
+    const soleil = hauteurSoleil(tileLat(z, y), tileLon(z, x), Date.now());
+    const geoDAbord = z <= ZOOM_MAX_GEO && soleil >= SOLEIL_MIN_VISIBLE;
+    if (geoDAbord) {
+      const geo = await geoFrais(z, x, y, slots);
+      if (geo) return geoServi(geo);
     }
-    // Pas d'imagerie géostationnaire ici (monde/continent, pôles) : tuile vide, pas un 404 bruyant.
-    return emptyTile();
+    const jour = await jourPolaire(z, x, y);
+    if (jour && Date.now() - jour.passage <= VINGT_QUATRE_H) return jourServi(jour);
+    // Le passage du jour pas encore publié (deux à trois heures après lui), celui de la veille a
+    // plus de 24 h : l'image de l'heure passe devant, même agrandie (zooms 8 et 9).
+    if (!geoDAbord) {
+      const geo = await geoFrais(z, x, y, slots);
+      if (geo) return geoServi(geo);
+    }
+    if (jour) return jourServi(jour);
+    // Rien de moins de 24 h ici (nuit polaire, source injoignable) : vide, ou l'erreur si on n'a
+    // pas pu regarder.
+    return sansImagerie();
   }
 
   if (layer === "s2") {

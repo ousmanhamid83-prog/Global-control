@@ -1,5 +1,4 @@
-import { PpiRadar } from "@/components/vigilair/ppi-radar";
-import { RhiRadar } from "@/components/vigilair/rhi-radar";
+import { Carte } from "@/components/vigilair/carte";
 import { PaintFilters } from "@/components/vigilair/paint-filters";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -9,11 +8,14 @@ import { positionAntenne } from "@/lib/vigilair/image-poste";
 import { iffModesLine, passesPaintFilter } from "@/lib/vigilair/iff";
 import { surveillanceLabel } from "@/lib/vigilair/mode-s";
 import { PPI_RANGES, TIME_VECTORS, type PpiRangeKm } from "@/lib/vigilair/ppi";
+import { lignesPortee, type LignePortee } from "@/lib/vigilair/radar-portee";
+import { detectRaids, raidTrackIds } from "@/lib/vigilair/raid";
 import { useStaff } from "@/lib/vigilair/staff-context";
 import { affiliationLabel, affiliationOf } from "@/lib/vigilair/app6";
 import { rejeuClock } from "@/lib/vigilair/rejeu";
 import { threatOf, useVigilair } from "@/lib/vigilair/store";
 import type { Track } from "@/lib/vigilair/types";
+import { declinaison } from "@/lib/vigilair/wmm";
 import { cn } from "@/lib/utils";
 import { Crosshair, EyeOff } from "lucide-react";
 import { useMemo } from "react";
@@ -22,6 +24,11 @@ import { useMemo } from "react";
 const ANTENNE_INCONNUE = positionAntenne(null, undefined);
 
 const ORIGINE = { gps: "GPS", reglage: "réglée", defaut: "non réglée : FTTJ par défaut" } as const;
+
+/** « +2,1° » : la déclinaison au poste, en clair. */
+function degres(d: number): string {
+  return `${d >= 0 ? "+" : "−"}${Math.abs(d).toFixed(1).replace(".", ",")}°`;
+}
 
 export function RadarView() {
   const ppi = useVigilair((s) => s.ppi);
@@ -48,13 +55,50 @@ export function RadarView() {
     [tracks, selectedId, declutter, threatFloor, showFriends, showLive, poste],
   );
   const { isSuperadmin } = useStaff();
+  // La déclinaison au lieu de l'antenne (WMM2025), recalculée quand l'antenne ou le jour change.
+  const jour = new Date().toISOString().slice(0, 10);
+  const decl = useMemo(
+    () => declinaison(poste.lat, poste.lon, new Date(`${jour}T12:00:00Z`)),
+    [poste.lat, poste.lon, jour],
+  );
+  // Les raids se lisent sur toutes les pistes reçues, comme sur la situation du poste.
+  const raid = useMemo(() => raidTrackIds(detectRaids(tracks)), [tracks]);
+  const dansPortee = useMemo(
+    () => lignesPortee(live, poste, ppi.rangeKm, decl, ppi.northTrue, raid),
+    [live, poste, ppi.rangeKm, decl, ppi.northTrue, raid],
+  );
 
   return (
     <div className="grid min-h-0 flex-1 overscroll-contain grid-cols-[minmax(0,1fr)_300px] grid-rows-[minmax(0,1fr)] overflow-hidden">
-      <section className="relative grid min-h-0 border-border grid-rows-[minmax(0,1fr)_9rem] border-b-0 border-r">
-        <PpiRadar className="min-h-0" />
+      <section className="relative grid min-h-0 border-border grid-rows-[minmax(0,1fr)_11rem] border-b-0 border-r">
+        <div className="relative min-h-0" data-radar-carte>
+          <Carte
+            selectedId={selectedId}
+            onSelect={lockTrack}
+            portee={{ lat: poste.lat, lon: poste.lon, km: ppi.rangeKm }}
+          />
+          <div
+            className="pointer-events-none absolute left-2 top-2 z-[1] flex max-w-[calc(100%-1rem)] flex-col gap-0.5 rounded-sm bg-bg/85 px-2 py-1.5 font-mono text-[10px] text-muted-foreground"
+            data-radar-legende
+          >
+            <span className="text-[11px] text-ok">Radar du poste · portée {ppi.rangeKm.toLocaleString("fr-FR")} km</span>
+            <span>
+              Antenne {formatCoord(poste.lat, poste.lon)} · {ORIGINE[poste.origine]}
+            </span>
+            <span data-radar-compte={dansPortee.length}>
+              En direct · {dansPortee.length} piste{dansPortee.length > 1 ? "s" : ""} dans la portée
+            </span>
+            <span>
+              Nord vrai en haut
+              {decl === null
+                ? " · déclinaison inconnue (WMM2025 périmé)"
+                : ` · déclinaison ${degres(decl)} (WMM2025)${ppi.northTrue ? "" : " · relèvements magnétiques"}`}
+            </span>
+            <span>Réception seule : antenne 1090 et relevé réseau, pas de radar primaire</span>
+          </div>
+        </div>
         <div className="min-h-0 border-t border-border">
-          <RhiRadar className="h-full" />
+          <AltitudesRecues lignes={dansPortee} selectedId={selectedId} onSelect={lockTrack} />
         </div>
       </section>
       <aside className="min-h-0 overflow-y-auto">
@@ -65,12 +109,13 @@ export function RadarView() {
             </p>
             <h2 className="text-base font-semibold">Écran radar du poste</h2>
             <p className="mt-1 text-xs text-muted-foreground">
-              PPI + coupe altitude RHI, centrés sur l'antenne du poste — pistes 1090ES reçues en
-              direct (antenne du poste et relevé réseau). Le poste n'a pas de radar primaire :
-              aucun balayage n'est simulé. Nord magnétique : celui du lieu (WMM2025).
-              Symboles APP-6 (le cadre = l'affiliation). Réception seule : AfriControl n'émet
-              pas. Espace = pause · L = verrouiller · F = amis · T = menace · D = débruitage ·
-              1–9 = portée · ← → AAR.
+              La vraie carte, centrée sur l'antenne du poste : imagerie datée, anneaux de portée et
+              relèvements à l'échelle du sol, pistes 1090ES reçues en direct (antenne du poste et
+              relevé réseau), et dessous leurs altitudes émises, de la plus proche à la plus
+              lointaine. Le poste n'a pas de radar primaire : aucun balayage n'est simulé.
+              Déclinaison : celle du lieu (WMM2025). Symboles APP-6 (le cadre = l'affiliation).
+              Réception seule : AfriControl n'émet pas. Espace = pause · L = verrouiller · F = amis
+              · T = menace · D = débruitage · 1–9 = portée · ← → AAR.
             </p>
           </div>
 
@@ -106,8 +151,7 @@ export function RadarView() {
                 ["symbols", "Symboles APP-6"],
                 ["labels", "Étiquettes"],
                 ["trails", "Trajectoires"],
-                ["iff", "Squawk"],
-                ["northTrue", ppi.northTrue ? "Nord vrai" : "Nord mag."],
+                ["northTrue", ppi.northTrue ? "Relèvement vrai" : "Relèvement mag."],
               ] as const
             ).map(([key, lab]) => (
               <button
@@ -151,7 +195,7 @@ export function RadarView() {
 
           <dl className="grid grid-cols-2 gap-2 text-xs">
             <Item label="Antenne du poste" value={`${formatCoord(poste.lat, poste.lon)} · ${ORIGINE[poste.origine]}`} />
-            <Item label="Pistes dans le PPI" value={`${live.filter((t) => haversineKm(poste.lat, poste.lon, t.lat, t.lon) <= ppi.rangeKm).length}`} />
+            <Item label="Pistes dans la portée" value={`${dansPortee.length}`} />
             {/* Pistes dont la position est EXTRAPOLÉE (transpondeur muet), et relevés refusés comme
                 physiquement impossibles. L'opérateur doit savoir ce qui est mesuré et ce qui ne l'est pas. */}
             <Item label="Pistes mémoire" value={`${live.filter((t) => t.coast).length}`} />
@@ -345,6 +389,70 @@ function Intercept({ t }: { t: Track }) {
       <p className="text-[10px] leading-snug text-muted-foreground">
         Lecture passive 1090ES / Mode S. AfriControl n'interroge pas et n'émet pas.
       </p>
+    </div>
+  );
+}
+
+/**
+ * Les altitudes réellement émises par les pistes dans la portée, de la plus proche à la plus
+ * lointaine : ce que montrait la coupe RHI dessinée, sans son échelle plafonnée à 8 km.
+ */
+function AltitudesRecues({
+  lignes,
+  selectedId,
+  onSelect,
+}: {
+  lignes: LignePortee[];
+  selectedId: string | null;
+  onSelect: (id: string | null) => void;
+}) {
+  if (lignes.length === 0) {
+    return (
+      <p className="p-3 text-xs text-muted-foreground" data-radar-altitudes="0">
+        Aucune piste reçue dans la portée. Les altitudes s'affichent ici telles que les aéronefs
+        les émettent.
+      </p>
+    );
+  }
+  return (
+    <div className="h-full overflow-y-auto" data-radar-altitudes={lignes.length}>
+      <table className="w-full font-mono text-[11px] tabular-nums">
+        <thead className="sticky top-0 bg-bg text-left text-muted-foreground">
+          <tr>
+            {["Indicatif", "Distance", "Relèvement", "Altitude émise", "Niveau", "Vitesse", "Position", "Reçue par"].map((h) => (
+              <th key={h} className="px-2 py-1 font-normal">
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {lignes.map((l) => (
+            <tr
+              key={l.id}
+              onClick={() => onSelect(l.id === selectedId ? null : l.id)}
+              className={cn(
+                "cursor-pointer border-t border-border/60 hover:bg-secondary",
+                l.id === selectedId && "bg-secondary text-fg",
+              )}
+            >
+              <td className="px-2 py-0.5 text-fg">
+                {l.indicatif}
+                {l.raid ? <span className="ml-1 text-crit">RAID</span> : null}
+              </td>
+              <td className="px-2 py-0.5">{l.km < 100 ? l.km.toFixed(1).replace(".", ",") : Math.round(l.km)} km</td>
+              <td className="px-2 py-0.5">
+                {String(Math.round(l.releve) % 360).padStart(3, "0")}°{l.magnetique ? "M" : ""}
+              </td>
+              <td className="px-2 py-0.5">{Math.round(l.altM).toLocaleString("fr-FR")} m</td>
+              <td className="px-2 py-0.5">{l.fl}</td>
+              <td className="px-2 py-0.5">{Math.round(l.kmh)} km/h</td>
+              <td className="px-2 py-0.5">{l.position}</td>
+              <td className="px-2 py-0.5">{l.recu}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

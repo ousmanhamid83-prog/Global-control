@@ -24,6 +24,7 @@ import { Route as SentinelleRouteImport } from './routes/sentinelle'
 import { Route as TableauRouteImport } from './routes/tableau'
 import { Route as ZonesRouteImport } from './routes/zones'
 import { Route as ApiCapteurSolRouteImport } from './routes/api/capteur-sol'
+import { Route as ApiImagerieDateRouteImport } from './routes/api/imagerie-date'
 import { Route as ApiMosaiqueRouteImport } from './routes/api/mosaique'
 import { Route as ApiMosaiqueCouvertureRouteImport } from './routes/api/mosaique-couverture'
 import { Route as ApiSatRouteImport } from './routes/api/sat'
@@ -106,6 +107,11 @@ const ApiCapteurSolRoute = ApiCapteurSolRouteImport.update({
   path: '/api/capteur-sol',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiImagerieDateRoute = ApiImagerieDateRouteImport.update({
+  id: '/api/imagerie-date',
+  path: '/api/imagerie-date',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiMosaiqueRoute = ApiMosaiqueRouteImport.update({
   id: '/api/mosaique',
   path: '/api/mosaique',
@@ -153,6 +159,7 @@ export interface FileRoutesByFullPath {
   '/tableau': typeof TableauRoute
   '/zones': typeof ZonesRoute
   '/api/capteur-sol': typeof ApiCapteurSolRoute
+  '/api/imagerie-date': typeof ApiImagerieDateRoute
   '/api/mosaique': typeof ApiMosaiqueRoute
   '/api/mosaique-couverture': typeof ApiMosaiqueCouvertureRoute
   '/api/sat': typeof ApiSatRoute
@@ -176,6 +183,7 @@ export interface FileRoutesByTo {
   '/tableau': typeof TableauRoute
   '/zones': typeof ZonesRoute
   '/api/capteur-sol': typeof ApiCapteurSolRoute
+  '/api/imagerie-date': typeof ApiImagerieDateRoute
   '/api/mosaique': typeof ApiMosaiqueRoute
   '/api/mosaique-couverture': typeof ApiMosaiqueCouvertureRoute
   '/api/sat': typeof ApiSatRoute
@@ -200,6 +208,7 @@ export interface FileRoutesById {
   '/tableau': typeof TableauRoute
   '/zones': typeof ZonesRoute
   '/api/capteur-sol': typeof ApiCapteurSolRoute
+  '/api/imagerie-date': typeof ApiImagerieDateRoute
   '/api/mosaique': typeof ApiMosaiqueRoute
   '/api/mosaique-couverture': typeof ApiMosaiqueCouvertureRoute
   '/api/sat': typeof ApiSatRoute
@@ -225,6 +234,7 @@ export interface FileRouteTypes {
     | '/tableau'
     | '/zones'
     | '/api/capteur-sol'
+    | '/api/imagerie-date'
     | '/api/mosaique'
     | '/api/mosaique-couverture'
     | '/api/sat'
@@ -248,6 +258,7 @@ export interface FileRouteTypes {
     | '/tableau'
     | '/zones'
     | '/api/capteur-sol'
+    | '/api/imagerie-date'
     | '/api/mosaique'
     | '/api/mosaique-couverture'
     | '/api/sat'
@@ -271,6 +282,7 @@ export interface FileRouteTypes {
     | '/tableau'
     | '/zones'
     | '/api/capteur-sol'
+    | '/api/imagerie-date'
     | '/api/mosaique'
     | '/api/mosaique-couverture'
     | '/api/sat'
@@ -295,6 +307,7 @@ export interface RootRouteChildren {
   TableauRoute: typeof TableauRoute
   ZonesRoute: typeof ZonesRoute
   ApiCapteurSolRoute: typeof ApiCapteurSolRoute
+  ApiImagerieDateRoute: typeof ApiImagerieDateRoute
   ApiMosaiqueRoute: typeof ApiMosaiqueRoute
   ApiMosaiqueCouvertureRoute: typeof ApiMosaiqueCouvertureRoute
   ApiSatRoute: typeof ApiSatRoute
@@ -410,6 +423,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiCapteurSolRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/imagerie-date': {
+      id: '/api/imagerie-date'
+      path: '/api/imagerie-date'
+      fullPath: '/api/imagerie-date'
+      preLoaderRoute: typeof ApiImagerieDateRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/mosaique': {
       id: '/api/mosaique'
       path: '/api/mosaique'
@@ -471,6 +491,7 @@ const rootRouteChildren: RootRouteChildren = {
   TableauRoute: TableauRoute,
   ZonesRoute: ZonesRoute,
   ApiCapteurSolRoute: ApiCapteurSolRoute,
+  ApiImagerieDateRoute: ApiImagerieDateRoute,
   ApiMosaiqueRoute: ApiMosaiqueRoute,
   ApiMosaiqueCouvertureRoute: ApiMosaiqueCouvertureRoute,
   ApiSatRoute: ApiSatRoute,

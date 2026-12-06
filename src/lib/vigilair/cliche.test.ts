@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { planCliche, TUILE_PX } from "./cliche.ts";
+import { planCliche, priseArchive, TUILE_PX } from "./cliche.ts";
 import { latToTileY, lonToTileX } from "./geo.ts";
 
 describe("le cliché d'une capture de drone : les tuiles autour de lui", () => {
@@ -61,5 +61,25 @@ describe("le cliché d'une capture de drone : les tuiles autour de lui", () => {
         assert.ok(t.y >= 0 && t.y < 2 ** 14, `${lat}° : y = ${t.y}`);
       }
     }
+  });
+
+  it("la mosaïque dite avec sa vraie date de prise, ou dite sans date", () => {
+    assert.equal(
+      priseArchive({ date: "2024-01-12", res: 0.46, fournisseur: "Vantor" }),
+      "Mosaïque d'archive prise le 12 janv. 2024 (Vantor, 0,46 m)",
+    );
+    assert.equal(
+      priseArchive({ date: "2025-03-25", res: null, fournisseur: null }),
+      "Mosaïque d'archive prise le 25 mars 2025",
+    );
+    assert.equal(
+      priseArchive({ date: "2024-03-14", res: 0.1524, fournisseur: null }),
+      "Mosaïque d'archive prise le 14 mars 2024 (0,1524 m)",
+    );
+    assert.equal(priseArchive(null), "Mosaïque d'archive, date de prise inconnue");
+    assert.equal(
+      priseArchive({ date: null, res: 15, fournisseur: "Earthstar Geographics" }),
+      "Mosaïque d'archive (Earthstar Geographics, 15 m), date de prise non publiée par Esri",
+    );
   });
 });

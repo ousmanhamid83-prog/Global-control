@@ -678,7 +678,6 @@ export const useVigilair = create<VigilairState>()((set, get) => ({
     if (id === "horloge") set({ running: on });
     if (id === "etiquettes") get().setPpi({ labels: on });
     if (id === "traces") get().setPpi({ trails: on });
-    if (id === "iffppi") get().setPpi({ iff: on });
   },
   setWeekly: (patch) =>
     set({

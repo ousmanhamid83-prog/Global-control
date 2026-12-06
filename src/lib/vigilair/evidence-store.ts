@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { originLabel, sensorLabel } from "./catalog";
-import { COTE_CLICHE, ZOOMS_CLICHE } from "./cliche";
+import { COTE_CLICHE, priseArchive, ZOOMS_CLICHE } from "./cliche";
 import type { Cliche } from "./cliche.server";
 import type { PdfBlock } from "./evidence-pdf";
 import { formatCoord } from "./geo";
@@ -223,7 +223,7 @@ function blocsCliche(cliche: Cliche | null): PdfBlock[] {
     cliche
       ? {
           kind: "p",
-          text: `En page 1 : ${cliche.sources.join(", ")} · zoom ${cliche.z} · ${cliche.tuiles.length} tuiles sur ${COTE_CLICHE ** 2}. Mosaïque d'archive : c'est le lieu, pas le drone ni l'heure de la prise.`,
+          text: `En page 1 : ${cliche.sources.join(", ")} · zoom ${cliche.z} · ${cliche.tuiles.length} tuiles sur ${COTE_CLICHE ** 2}. ${priseArchive(cliche.prise)} : c'est le lieu, pas le drone ni l'heure de la capture.`,
         }
       : { kind: "p", text: `Demandé : aucune imagerie du lieu aux zooms ${zooms}.` },
     ...(cliche ? [{ kind: "mono" as const, text: `tuiles    SHA-256 ${cliche.sha256}` }] : []),
@@ -236,7 +236,7 @@ function legendeCliche(draft: EvidenceDraft, cliche: Cliche): string[] {
   return [
     `Cliché du lieu — ${draft.callsign} à ${formatCoord(draft.lat, draft.lon)}`,
     `${cliche.sources.join(", ")} · zoom ${cliche.z} · ${cliche.tuiles.length} tuiles sur ${COTE_CLICHE ** 2} · le drone sous la croix rouge`,
-    `Mosaïque d'archive : c'est le lieu, pas le drone ni l'heure de la prise.${cliche.tuiles.length < COTE_CLICHE ** 2 ? " Cases grises : sans imagerie." : ""}`,
+    `${priseArchive(cliche.prise)} : c'est le lieu, pas le drone ni l'heure de la capture.${cliche.tuiles.length < COTE_CLICHE ** 2 ? " Cases grises : sans imagerie." : ""}`,
     `Empreinte des tuiles SHA-256 ${cliche.sha256}`,
   ];
 }

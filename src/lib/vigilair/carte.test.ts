@@ -11,9 +11,11 @@ import {
   nosDronesGeo,
   pistesGeo,
   pointA,
+  porteeGeo,
   secondesVecteur,
   suivieGeo,
   tracesGeo,
+  troncons,
   vecteursGeo,
   zoomPourLargeur,
   type Allure,
@@ -317,6 +319,110 @@ describe("carte : anneaux, mesure, images de nos sources", () => {
     assert.equal(nord.properties.nom, "20 km");
     const [lon, lat] = (nord.geometry as { coordinates: Position }).coordinates;
     assert.ok(Math.abs(haversineKm(12.13, 15.03, lat, lon) - 20) < 0.01 && lat > 12.13);
+  });
+
+  it("la portée du radar à la vraie échelle : quatre anneaux nommés à 45°, un rayon tous les 30°", () => {
+    const antenne = { lat: 12.1337, lon: 15.034 };
+    const c = porteeGeo(antenne, 250);
+    const points = c.features.filter((f) => f.geometry.type === "Point");
+    assert.deepEqual(
+      points.map((f) => f.properties.nom),
+      [
+        "62,5 km",
+        "125 km",
+        "188 km",
+        "250 km",
+        "N",
+        "030",
+        "060",
+        "090",
+        "120",
+        "150",
+        "180",
+        "210",
+        "240",
+        "270",
+        "300",
+        "330",
+      ],
+    );
+    const lieu = (f: (typeof points)[number]) =>
+      (f.geometry as { coordinates: Position }).coordinates;
+    const [lon, lat] = lieu(points[3]!);
+    assert.ok(Math.abs(haversineKm(antenne.lat, antenne.lon, lat, lon) - 250) < 0.01);
+    assert.ok(Math.abs(headingBetween(antenne.lat, antenne.lon, lat, lon) - 45) < 0.01);
+    // Chaque anneau est à sa distance en chacun de ses points : un cercle au sol, pas à l'écran.
+    const anneaux = c.features.filter(
+      (f) => f.geometry.type === "LineString" && "km" in f.properties,
+    );
+    assert.equal(anneaux.length, 4);
+    for (const f of anneaux) {
+      for (const [lo, la] of (f.geometry as { coordinates: Position[] }).coordinates) {
+        assert.ok(
+          Math.abs(haversineKm(antenne.lat, antenne.lon, la, lo) - Number(f.properties.km)) < 0.01,
+        );
+      }
+    }
+    // Les rayons : de 8 % de la portée à la portée, chacun à son relèvement vrai.
+    const rayons = c.features.filter(
+      (f) => f.geometry.type === "LineString" && "cap" in f.properties,
+    );
+    assert.equal(rayons.length, 12);
+    for (const f of rayons) {
+      const pts = (f.geometry as { coordinates: Position[] }).coordinates;
+      const [d0, d1] = [pts[0]!, pts.at(-1)!].map(([lo, la]) =>
+        haversineKm(antenne.lat, antenne.lon, la, lo),
+      );
+      assert.ok(Math.abs(d0! - 20) < 0.01 && Math.abs(d1! - 250) < 0.01);
+      const [lo, la] = pts.at(-1)!;
+      const cap = headingBetween(antenne.lat, antenne.lon, la, lo);
+      const ecart = Math.abs(((cap - Number(f.properties.cap) + 540) % 360) - 180);
+      assert.ok(ecart < 0.01, `${f.properties.cap} : ${cap}`);
+    }
+  });
+
+  it("la portée autour des Fidji passe l'antiméridien : ses traits y sont coupés, jamais tirés à travers le monde", () => {
+    const c = porteeGeo({ lat: -17.76, lon: 178.44 }, 500);
+    const traits = c.features.filter((f) => f.geometry.type === "LineString");
+    // Coupés : plus de traits que les 4 anneaux et les 12 rayons.
+    assert.ok(traits.length > 16, String(traits.length));
+    for (const f of traits) {
+      const pts = (f.geometry as { coordinates: Position[] }).coordinates;
+      assert.ok(pts.length > 1);
+      for (let i = 1; i < pts.length; i++) assert.ok(Math.abs(pts[i]![0] - pts[i - 1]![0]) <= 180);
+    }
+    assert.deepEqual(
+      troncons([
+        [170, 0],
+        [179, 0],
+        [-179, 0],
+        [-170, 0],
+      ]),
+      [
+        [
+          [170, 0],
+          [179, 0],
+        ],
+        [
+          [-179, 0],
+          [-170, 0],
+        ],
+      ],
+    );
+    // Un bout isolé d'un seul point ne fait pas de trait.
+    assert.deepEqual(
+      troncons([
+        [179, 0],
+        [-179, 0],
+        [-178, 0],
+      ]),
+      [
+        [
+          [-179, 0],
+          [-178, 0],
+        ],
+      ],
+    );
   });
 
   it("la règle A→B : un point seul ; avec le curseur, un trait mobile ; B posé, un trait fixe, distance et azimut", () => {

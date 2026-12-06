@@ -18,7 +18,6 @@ export type SatMeta = {
   thAt: string | null;
   nvAt: string | null;
   relAt: string | null;
-  visSrc: string;
   s2Src: string;
   irSrc: string;
   thSrc: string;

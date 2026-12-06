@@ -436,12 +436,14 @@ GPS du poste (position + heure réelles) — Capteurs > GNSS
 - Capteurs > GNSS montre le fix (position, UTC, satellites, HDOP) ; le diagnostic (Outils) l'affiche aussi.
 
 Imagerie satellite de nuit — honnêtement
-- « Visible » est de la lumière solaire réfléchie : de nuit, c'est NOIR (physique, pas un bug).
+- « Visible » est de la lumière solaire réfléchie : une image prise de nuit est NOIRE (physique).
+  Depuis le 5 décembre 2026, la carte ne montre plus ce noir : là où le soleil est à moins de 15°
+  au centre d'une tuile, elle prend le dernier passage de jour des satellites polaires, de moins de
+  24 h, et la légende dit lequel et quand (voir « Imagerie de moins de 24 h, datée »).
 - Pour les nuages la nuit : « IR 10.5 » (infrarouge, 24 h/24) ou « Nuit » (bande jour/nuit VIIRS :
   nuages au clair de lune + lumières des villes). La capture nocturne avec villes = cette couche-là.
-- « Visible » n'est noir la nuit QUE sur les vues LARGES (AES/Sahel/Monde), où il vient du
-  géostationnaire. En DÉTAIL (1,2 m / 0,3 m / Veille / Approche), « Visible » est l'ARCHIVE Esri
-  World Imagery : une mosaïque NETTE, valable jour comme nuit. On lit les rues la nuit aussi.
+- En DÉTAIL (tuiles du zoom 10 et plus), « Visible » est l'ARCHIVE Esri World Imagery : une
+  mosaïque NETTE, valable jour comme nuit, datée par ses métadonnées. On lit les rues la nuit aussi.
 - Bascule AUTO jour/nuit (bouton sous les couches, actif par défaut) : la nuit, SEULES les vues
   larges passent en « Nuit » (le détail garde l'archive nette) ; retour « Visible » au jour ou dès
   qu'on repasse en détail. Un choix manuel (IR, Nuit…) n'est jamais écrasé ; « Auto nuit coupé »
@@ -466,15 +468,59 @@ Actualisation de l'imagerie — à quelle cadence (honnêtement)
   satellite rebalaie le disque toutes les ~10 min). C'est le quasi temps réel pour nuages / météo.
 - Couche « Nuit » (VIIRS DNB, satellite polaire) : ~1 à 2 passages par jour → quotidien, pas continu.
 - Détail « Visible » (Esri World Imagery 0,3 m) : c'est une ARCHIVE, pas du live — des mois à des
-  années selon la zone. Le crédit en bas de carte le dit (« archive, pas une prise du jour »).
+  années selon la zone. La légende sous la carte dit sa vraie date de prise au centre, lue dans les
+  métadonnées d'Esri (mesuré le 5 décembre 2026 : N'Djamena, 12 janvier 2024, GeoEye-1 de Vantor,
+  0,46 m ; Paris, 25 mars 2025 ; New York, 14 mars 2024, 0,15 m ; Tokyo, 10 novembre 2025). Aux
+  zooms 10 et 11, la mosaïque est celle d'Earthstar Geographics (15 m), qu'Esri ne date pas : la
+  légende le dit (« date de prise non publiée par Esri »).
+- Image du jour des polaires (VIIRS de NOAA-20 et NOAA-21, MODIS Aqua) : un passage par jour en
+  début d'après-midi, publié par la NASA deux à trois heures plus tard.
 - Sentinel-2 (couche S2) : revisite ~5 jours, composite « moins nuageux » ≤ 20 jours.
 - Feux FIRMS (VIIRS thermique) : quelques heures à quotidien. METAR/SIGMET : à chaque relevé (~20 s
   côté poste, sur des bulletins publiés toutes les ~30–60 min). 1090ES réseau : ~toutes les 20 s.
-- « Visible » est plus limité : c'est le disque géostationnaire METEOSAT (Afrique, Moyen-Orient,
-  Europe, Russie Ouest) ET seulement de JOUR (lumière solaire réfléchie). L'Asie / l'Extrême-Orient
-  ne sont pas sur Meteosat, et la moitié du globe en nuit est toujours noire sur Visible — c'est la
-  physique du géostationnaire, pas un bug. « Rien de vue » en vue large = on est sur Visible, de nuit
-  ou sur l'Asie. Passer sur « IR 10.5 » pour la couverture monde continue.
+- « Visible » couvre tous les continents depuis le 5 décembre 2026 : l'image de l'heure par
+  Meteosat (Afrique, Europe, Moyen-Orient), GOES Est et Ouest (Amériques) et Himawari (Asie,
+  Océanie) ; l'image du jour des polaires partout ailleurs, la nuit, et au-delà de 65° de latitude
+  que le géostationnaire ne voit pas. Seule la nuit polaire reste vide (Svalbard en décembre) : il
+  n'y a pas de soleil à photographier. « IR 10.5 » reste la couche des nuages de l'instant, 24 h/24.
+
+Imagerie de moins de 24 h sur tous les continents, datée (5 décembre 2026)
+- CE QUE SERT LE VISIBLE, PAR ZOOM DE TUILE (tile-proxy.server.ts, image-du-jour.ts) :
+  · jusqu'au zoom 7, de jour (soleil à 15° au moins au centre de la tuile) : l'image de l'heure,
+    géostationnaire, d'une heure au plus (1 km au mieux) ;
+  · zooms 8 et 9, et partout où l'image de l'heure serait sombre, noire ou absente : l'image du jour
+    des polaires, VIIRS de NOAA-20, puis de NOAA-21, puis MODIS Aqua (375 m et 250 m natifs), le
+    passage le plus récent que la NASA a publié. Tant que celui du jour ne l'est pas (deux à trois
+    heures après le passage), celui de la veille a plus de 24 h : de jour, l'image de l'heure passe
+    alors devant, agrandie aux zooms 8 et 9 ;
+  · à partir du zoom 10 : l'archive Esri, nette et datée.
+  Terra ne sert plus (404 chez la NASA), Suomi NPP non plus (images arrêtées) : mesuré.
+- LA LÉGENDE DIT CE QUE MONTRENT LES TUILES, PAS LE ZOOM (image-a-l-ecran.ts). Chaque tuile servie
+  porte sa source et l'heure de sa prise ; la légende sous la carte les résume, par exemple
+  « Image à l'écran : VIIRS NOAA-20, passage du 5 déc. vers 12 h 30 UTC ±1 h (il y a environ
+  10 h) », « géostationnaire, prise le 5 déc. 22 h 40 UTC (il y a 34 min) » ou « archive Esri prise
+  le 12 janv. 2024 au centre (il y a 2 ans et 10 mois, 0,46 m) ». L'heure d'un passage polaire est
+  ESTIMÉE (13 h 30 solaires à la longitude de la tuile) : un lieu vu au bord de la fauchée l'est
+  jusqu'à une heure plus tôt ou plus tard, d'où « vers » et « ±1 h ». Avant, la légende se déduisait
+  du zoom : elle annonçait « Photo Meteosat » sur l'Asie et ne datait jamais l'archive ; le bandeau
+  sous la carte du COP annonçait « Sentinel-2 ≤ 50 m » selon l'échelle choisie, alors que la carte
+  montrait autre chose. Il dit maintenant la même ligne que la carte.
+- LE PAS AU SOL AFFICHÉ (GSD) est celui de la tuile du centre et de sa source, le plus grossier des
+  deux. Avant : « 1,0 km » sous le zoom 11 quelle que soit l'image, et 0,3 m au zoom 19 sur une
+  archive de 0,46 m.
+- LE CLICHÉ des dossiers de capture dit la date de prise de sa mosaïque au lieu du drone.
+- Mesuré le 5 décembre 2026 entre 22 h 20 et 23 h 15 UTC, sur les tuiles que sert le poste. AVANT :
+  au zoom 9, l'Amérique, l'Asie et l'Océanie vides (9 tuiles sur 9), le Svalbard vide jusqu'au zoom
+  9, Tokyo noir, l'archive jamais datée. APRÈS : N'Djamena, Paris, New York, São Paulo, Tokyo,
+  Sydney, Nairobi et Moscou ont une image de moins de 24 h aux zooms 4, 7 et 9 (passages polaires
+  de 2 à 19 h, image de l'heure de 44 à 54 min) ; la Californie au zoom 9, avant la publication de
+  son passage du jour : l'image GOES-Ouest de 21 h 40 (59 min), agrandie. Le Svalbard reste vide
+  jusqu'au zoom 9 : la nuit polaire.
+- LIMITES PHYSIQUES, honnêtement. Gratuitement et en moins de 24 h, toute la Terre n'existe qu'à
+  250–375 m (polaires, une fois par jour) ou à 0,5–2 km (géostationnaires, toutes les 10 min). Plus
+  fin : Sentinel-2 à 10 m (tous les 2 à 5 jours, couche S2, clé Copernicus) ; au mètre et en
+  dessous, l'archive, de quelques mois à quelques années, désormais datée. Une image au mètre de
+  moins de 24 h d'un lieu quelconque ne se trouve que chez les opérateurs commerciaux, sur commande.
 
 Imagerie en haut zoom sur un SITE ISOLÉ — la vérité
 - L'imagerie gratuite (Esri World Imagery) n'a PAS le 0,3 m partout. Sur une grande ville (ex. FTTJ)
@@ -563,8 +609,9 @@ Verrou auto sur piste réelle
 - LE CLICHÉ DU LIEU, en page 1 du PDF : 3 × 3 tuiles de l'imagerie que sert la carte (Esri World
   Imagery, Clarity en secours), au zoom le plus fin où le lieu en a la moitié au moins, 14, 12 ou
   11 ; sinon le plus fourni, les cases sans imagerie en gris (en mer, la mosaïque n'a rien). Pas
-  plus large que le 11 : en dessous, la couche visible sert l'image géostationnaire de l'heure, plus
-  la mosaïque. Le drone est sous la croix rouge. C'est le lieu, pas le drone ni l'heure de la
+  plus large que le 11 : sous le zoom 10, la couche visible sert l'image du jour, plus la mosaïque.
+  La légende dit la date de prise de la mosaïque au lieu du drone, lue dans les métadonnées d'Esri
+  (« Mosaïque d'archive prise le 12 janv. 2024 (Vantor, 0,46 m) »), ou qu'Esri ne la publie pas. Le drone est sous la croix rouge. C'est le lieu, pas le drone ni l'heure de la
   prise : la légende le dit. L'empreinte SHA-256 des tuiles entre dans le contenu scellé, donc dans
   la chaîne ; un dossier sans cliché garde le contenu d'avant, et les dossiers déjà versés se
   revérifient. Les guillemets du PDF sortaient en « ? » : corrigé.
@@ -692,9 +739,9 @@ La carte du poste — MapLibre GL JS (bibliothèque de cartographie libre)
   depuis, sur ordre du chef : voir Drones déclarés, dans Verrou auto) ; à la première connexion, la
   page tentait d'ouvrir une session avant de savoir s'il existait un chef (refus 401) — elle attend
   désormais de le savoir.
-- L'onglet RADAR reste un scope (PPI) : une image radar autour du poste, pas une carte ; il ne
-  montre que des pistes reçues.
-- RADAR DU POSTE. L'écran polaire, sa coupe d'altitude, la vue Identification, le débruitage, le
+- L'onglet RADAR est la vraie carte depuis le 5 décembre 2026 (voir « Écran radar sur la vraie
+  carte ») ; il ne montre que des pistes reçues.
+- RADAR DU POSTE. L'écran radar, son tableau des altitudes, la vue Identification, le débruitage, le
   compte « à moins de 120 km », les plus proches dans les faits sans IA et les anneaux de la carte
   partent de l'ANTENNE du poste : la position d'un récepteur satellite branché, sinon
   AFRICONTROL_ANTENNE, sinon la position par défaut (12,1331° N 15,0339° E) — et l'écran dit d'où
@@ -718,9 +765,28 @@ Symbologie APP-6 et radar
 - Les pistes portent le cadre OTAN APP-6 (le cadre = l'affiliation ; ouvert en bas = aérien).
   Inconnu est l'état par défaut : ni l'un de nos drones, ni du trafic ASECNA, ni un civil 1090ES
   confirmé, ni d'une origine sous mandat, une piste reste inconnue.
-- PPI : portées jusqu'à 20 000 km, vecteur vitesse, nord vrai/magnétique (déclinaison du lieu de
-  l'antenne), bascule symboles APP-6 / formes plateforme. Fiche « interception » : toutes les
-  données reçues.
+- ÉCRAN RADAR : portées de 50 à 20 000 km, vecteur vitesse (aucun, 1, 2 ou 5 min), trajectoires,
+  étiquettes, relèvements vrais ou magnétiques (déclinaison du lieu de l'antenne), bascule symboles
+  APP-6 / formes plateforme. Fiche « interception » : toutes les données reçues.
+
+Écran radar sur la vraie carte (5 décembre 2026)
+- L'onglet RADAR n'est plus un dessin. L'écran polaire (PPI) et la coupe altitude/distance (RHI)
+  étaient deux canevas peints à la main sur fond noir : ni carte ni imagerie, et la coupe plafonnait
+  son échelle à 8 km — un avion de ligne au FL350 (10,7 km) y était peint à 8 km, sans le dire. Ils
+  sont retirés.
+- À leur place, la carte du poste (MapLibre), centrée sur l'antenne, la portée choisie entière à
+  l'écran : l'imagerie datée de la carte, quatre anneaux de portée (le quart, la moitié, les trois
+  quarts et la portée, nommés en km) et un relèvement tous les 30°, tracés AU SOL (grands cercles),
+  coupés proprement à l'antiméridien. Les pistes, symboles APP-6, trajectoires et vecteurs sont ceux
+  de la carte ; un clic sur une piste la verrouille.
+- Dessous, LES ALTITUDES REÇUES : les pistes dans la portée, de la plus proche à la plus lointaine,
+  avec leur distance, leur relèvement (vrai, ou magnétique, marqué « M »), l'altitude émise et le
+  niveau de vol, la vitesse, la nature de la position (ADS-B, MLAT, Mode S, MÉM et la durée du
+  silence, le rayon d'incertitude quand il passe 1 km), ce qui les a reçues (antenne, réseau, rejeu,
+  exercice), et « RAID » sur les pistes d'un raid. Un clic sur une ligne verrouille la piste.
+- Les réglages Étiquettes, Trajectoires et Vecteur vitesse agissent sur la carte. Le bouton
+  « Squawk », sans effet sur une carte qui montre déjà le squawk reçu, est retiré, avec le
+  paramètre de veille « Squawk PPI ».
 - COUVERTURE CONTINENTALE (pas seulement FTTJ) : le COP est physiquement à N'Djamena, mais l'AO a un
   rayon de ~4200 km (côté 8400 km) et le 1090ES balaie un maillage de cellules sur TOUT le continent —
   Maghreb, Égypte, Sahel/Ouest (Dakar, Bamako, Abidjan, Accra, Lagos), Centre (Yaoundé, Kinshasa,
@@ -2356,7 +2422,8 @@ En ligne (wifi) : domaines contactés par le poste
 Sur un PC avec Internet, rien à régler. Derrière un pare-feu ou dans un environnement cloud,
 autoriser ces domaines (HTTPS, port 443) :
   Imagerie nette (archive)  : clarity.maptiles.arcgis.com  server.arcgisonline.com
-  Imagerie géostationnaire  : gibs.earthdata.nasa.gov  view.eumetsat.int  tiles.maps.eox.at
+  Date de l'archive         : metadata.maptiles.arcgis.com  s3-us-west-2.amazonaws.com
+  Imagerie de l'heure, du jour : gibs.earthdata.nasa.gov  view.eumetsat.int  tiles.maps.eox.at
   Sentinel-2 Copernicus     : sh.dataspace.copernicus.eu  identity.dataspace.copernicus.eu
   1090ES réseau / registre  : opendata.adsb.fi  api.adsb.lol  api.adsbdb.com
   Météo / aéroport          : aviationweather.gov
@@ -2377,7 +2444,8 @@ Pendant la préparation seulement (script, une fois) : registry.npmjs.org (dépe
   download.geofabrik.de : carte OSM), ghcr.io (image OSRM), registry-1.docker.io (repli
   mirror.gcr.io : image du relais Signal), dépôts apt ou dnf (zstd, s'il manque).
 Imagerie nette = Esri Clarity / World Imagery jusqu'à 0,3 m (zoom 19) : une archive, pas une
-prise du jour. Le crédit en bas de carte dit toujours d'où vient l'image affichée.
+prise du jour, datée par ses métadonnées. La légende sous la carte dit toujours d'où vient l'image
+affichée, et quand elle a été prise.
 
 Couverture 1090ES réelle (mesurée en ligne, octobre 2026)
 Les agrégateurs publics (adsb.lol, adsb.fi) n'ont presque aucun récepteur au Sahel et en Afrique

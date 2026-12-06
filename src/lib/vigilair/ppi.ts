@@ -12,7 +12,6 @@ export type PpiParams = {
   rangeKm: PpiRangeKm;
   labels: boolean;
   trails: boolean;
-  iff: boolean;
   /** Cadres APP-6 (affiliation) au lieu des formes plateforme. */
   symbols: boolean;
   /** Minutes de vecteur vitesse projeté sur l'écran. */
@@ -25,7 +24,6 @@ export const DEFAULT_PPI: PpiParams = {
   rangeKm: 1200,
   labels: true,
   trails: true,
-  iff: true,
   symbols: true,
   timeVector: 1,
   northTrue: true,

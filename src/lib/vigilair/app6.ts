@@ -30,22 +30,6 @@ export function affiliationLabel(a: Affiliation): string {
   return AFFIL_LABEL[a];
 }
 
-/** Jeton de couleur de console pour l'affiliation (le trait du cadre et le remplissage). */
-export function affiliationColorVar(a: Affiliation): string {
-  switch (a) {
-    case "ami":
-      return "--color-ok";
-    case "hostile":
-      return "--color-crit";
-    case "suspect":
-      return "--color-warn";
-    case "neutre":
-      return "--color-series-2";
-    default:
-      return "--color-muted-foreground";
-  }
-}
-
 /**
  * Lit l'affiliation d'une piste. Règles, dans l'ordre :
  *  - notre drone inscrit, ou trafic ASECNA du théâtre → AMI ;
