@@ -184,6 +184,7 @@ const NATIF_VIS_M: Record<string, number> = {
  * Le pas au sol réellement montré par la tuile du centre : le plus grossier du pas de la tuile et
  * de la résolution native de sa source. Tuile pas encore reçue : aux zooms de l'image du jour,
  * le kilomètre du géostationnaire (le pire cas) ; aux zooms de l'archive, le pas de la tuile.
+ * Sans image (tuile vide, source injoignable) : aucun pas, l'infini — pas de pixel sur rien.
  */
 export function pasAuSol(
   via: string | undefined,
@@ -192,6 +193,7 @@ export function pasAuSol(
   resolutionArchive: number | null,
 ): number {
   const v = via?.replace(/^HIT:/, "");
+  if (v === "EMPTY" || v === "INJOIGNABLE") return Infinity;
   const natif =
     v === "ESRI" || v === "CLARITY"
       ? (resolutionArchive ?? 0)

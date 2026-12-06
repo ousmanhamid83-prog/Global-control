@@ -506,8 +506,9 @@ Imagerie de moins de 24 h sur tous les continents, datée (5 décembre 2026)
   sous la carte du COP annonçait « Sentinel-2 ≤ 50 m » selon l'échelle choisie, alors que la carte
   montrait autre chose. Il dit maintenant la même ligne que la carte.
 - LE PAS AU SOL AFFICHÉ (GSD) est celui de la tuile du centre et de sa source, le plus grossier des
-  deux. Avant : « 1,0 km » sous le zoom 11 quelle que soit l'image, et 0,3 m au zoom 19 sur une
-  archive de 0,46 m.
+  deux, et le même sous la carte et dans le bandeau du COP ; sans image, « GSD — ». Avant :
+  « 1,0 km » sous le zoom 11 quelle que soit l'image, 0,3 m au zoom 19 sur une archive de 0,46 m,
+  0,3 m sur une capture en mer sans aucune image, et deux valeurs différentes pour le même écran.
 - LE CLICHÉ des dossiers de capture dit la date de prise de sa mosaïque au lieu du drone.
 - Mesuré le 5 décembre 2026 entre 22 h 20 et 23 h 15 UTC, sur les tuiles que sert le poste. AVANT :
   au zoom 9, l'Amérique, l'Asie et l'Océanie vides (9 tuiles sur 9), le Svalbard vide jusqu'au zoom
@@ -786,7 +787,21 @@ Symbologie APP-6 et radar
   exercice), et « RAID » sur les pistes d'un raid. Un clic sur une ligne verrouille la piste.
 - Les réglages Étiquettes, Trajectoires et Vecteur vitesse agissent sur la carte. Le bouton
   « Squawk », sans effet sur une carte qui montre déjà le squawk reçu, est retiré, avec le
-  paramètre de veille « Squawk PPI ».
+  paramètre de veille « Squawk PPI ». Les anneaux ont un liseré sombre : ils se lisent sur les
+  nuages et le désert.
+- Rappel : le relevé Internet est COUPÉ à la livraison (décision du chef) ; tant qu'il l'est, le
+  radar ne montre que ce qu'entend l'antenne du poste. Le chef l'active dans Capteurs › Outils.
+- Vu en vrai les 5 et 6 décembre 2026 (serveur construit, auth active, session chef) : antenne par
+  défaut, puis AFRICONTROL_ANTENNE à Paris, New York, São Paulo, Tokyo et Sydney, portées de 50 à
+  4 000 km : 0 canevas dessiné, 0 erreur de page, une image de moins de 24 h et datée partout. Le 6
+  à 11 h 40 UTC, relevé Internet allumé : 564 vraies pistes dans les 4 000 km (la plus proche,
+  ABS631, à 2 280 km au 186°, FL340 ; DTA122 à 2 295 km, en descente au FL133), sur l'image
+  Meteosat de 11 h 10. À 500 km : l'image Meteosat de 26 min, et 0 piste — adsb.fi et adsb.lol
+  n'ont aucun avion à 460 km de N'Djamena (aucun récepteur au Tchad), et le poste le dit.
+- Tests : la carte, la ligne d'imagerie, le pas au sol, la date de l'archive, la portée et le
+  tableau des altitudes. Mutants sur ce code neuf : 296 tués sur 326 ; les survivants sont
+  équivalents (bornes jamais atteintes, « ?? » contre « || » sur des nombres) ou sous la précision
+  utile (coefficients de la formule solaire, moins de 0,05°), et le seuil de 15° est un choix.
 - COUVERTURE CONTINENTALE (pas seulement FTTJ) : le COP est physiquement à N'Djamena, mais l'AO a un
   rayon de ~4200 km (côté 8400 km) et le 1090ES balaie un maillage de cellules sur TOUT le continent —
   Maghreb, Égypte, Sahel/Ouest (Dakar, Bamako, Abidjan, Accra, Lagos), Centre (Yaoundé, Kinshasa,

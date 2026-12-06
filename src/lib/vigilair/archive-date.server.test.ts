@@ -38,6 +38,16 @@ describe("la vraie date de prise de l'archive Esri", () => {
       metadonneesRecentes(CONFIG),
       "https://metadata.maptiles.arcgis.com/arcgis/rest/services/World_Imagery_Metadata_2026_r11/MapServer",
     );
+    // Une version plus récente sans service de métadonnées : la plus récente qui en a un. Une
+    // entrée illisible en tête n'arrête pas la lecture des suivantes.
+    assert.equal(
+      metadonneesRecentes({
+        a: { itemTitle: "World Imagery (Wayback 2026-12-01)" },
+        b: { itemTitle: "World Imagery (Wayback 2026-10-29)", metadataLayerUrl: "u-r10" },
+        c: { itemTitle: "World Imagery (Wayback 2026-09-24)", metadataLayerUrl: "u-r09" },
+      }),
+      "u-r10",
+    );
     // Une configuration illisible ou sans version datée : on ne devine pas.
     assert.equal(metadonneesRecentes(null), null);
     assert.equal(metadonneesRecentes("rien"), null);

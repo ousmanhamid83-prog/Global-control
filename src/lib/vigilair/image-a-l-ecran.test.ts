@@ -10,6 +10,9 @@ describe("ce que montre la carte, dit par ses tuiles", () => {
   it("la clé d'une tuile ignore le seau de fraîcheur", () => {
     assert.equal(cleProvenance("/api/tile?l=vis&z=9&x=277&y=241&t=1234"), "vis/9/277/241");
     assert.equal(cleProvenance("/api/tile?l=vis&z=9&x=277"), null);
+    assert.equal(cleProvenance("/api/tile?z=9&x=277&y=241"), null);
+    assert.equal(cleProvenance("/api/tile?l=vis&x=277&y=241"), null);
+    assert.equal(cleProvenance("/api/tile?l=vis&z=9&y=241"), null);
     assert.equal(cleProvenance("/api/tile"), null);
   });
 
@@ -93,6 +96,24 @@ describe("ce que montre la carte, dit par ses tuiles", () => {
     assert.equal(ageLibelle(3 * 24 * 60 * min), "il y a 3 jours");
     assert.equal(ageLibelle(200 * 24 * 60 * min), "il y a 6 mois");
     assert.equal(ageLibelle(3 * 365 * 24 * 60 * min), "il y a 2 ans et 11 mois");
+    // Aux seuils exacts.
+    const h = 60 * min;
+    const j = 24 * h;
+    const mois = 30.44 * j;
+    assert.equal(ageLibelle(59_999), "à l'instant");
+    assert.equal(ageLibelle(min), "il y a 1 min");
+    assert.equal(ageLibelle(59 * min), "il y a 59 min");
+    assert.equal(ageLibelle(h), "il y a 1 h 00");
+    assert.equal(ageLibelle(10 * h - min), "il y a 9 h 59");
+    assert.equal(ageLibelle(10 * h), "il y a 10 h");
+    assert.equal(ageLibelle(48 * h - min), "il y a 47 h");
+    assert.equal(ageLibelle(48 * h), "il y a 2 jours");
+    assert.equal(ageLibelle(71 * h), "il y a 2 jours");
+    assert.equal(ageLibelle(59 * j), "il y a 59 jours");
+    assert.equal(ageLibelle(60 * j), "il y a 1 mois");
+    assert.equal(ageLibelle(24 * mois - j), "il y a 23 mois");
+    assert.equal(ageLibelle(24 * mois + j), "il y a 2 ans");
+    assert.equal(ageLibelle(37 * mois + j), "il y a 3 ans et 1 mois");
   });
 
   it("des passages polaires de deux jours, et MODIS Aqua estimé comme VIIRS", () => {
@@ -125,9 +146,60 @@ describe("ce que montre la carte, dit par ses tuiles", () => {
     assert.equal(pasAuSol("ESRI", 1.2, false, 0.46), 1.2);
     // Archive sans résolution lue, tuile vide : le pas de la tuile.
     assert.equal(pasAuSol("CLARITY", 0.6, false, null), 0.6);
-    assert.equal(pasAuSol("EMPTY", 150, false, null), 150);
+    // Sans image, aucun pas au sol : mesuré au COP, une capture en mer disait « GSD 0,3 m ».
+    assert.equal(pasAuSol("EMPTY", 150, false, null), Infinity);
+    assert.equal(pasAuSol("HIT:EMPTY", 0.3, false, 0.46), Infinity);
+    assert.equal(pasAuSol("INJOIGNABLE", 0.3, false, null), Infinity);
     // Tuile pas encore reçue : le pire cas aux zooms du jour, la tuile aux zooms de l'archive.
     assert.equal(pasAuSol(undefined, 596, true, null), 1000);
     assert.equal(pasAuSol(undefined, 150, false, null), 150);
+  });
+
+  it("l'image de l'heure à plusieurs créneaux : la plage, le même jour ou d'un jour à l'autre", () => {
+    const geo = (iso: string) => ({ via: "GEO", prise: iso });
+    // À 30 min près : une seule heure, la plus récente.
+    assert.equal(
+      resumeImagerie([geo("2026-12-05T21:50:00Z"), geo("2026-12-05T22:20:00Z")], SOIR, null),
+      "Image à l'écran : géostationnaire, prise le 5 déc. 22 h 20 UTC (à l'instant)",
+    );
+    // 31 min : ce n'est plus une seule heure.
+    assert.equal(
+      resumeImagerie([geo("2026-12-05T21:49:00Z"), geo("2026-12-05T22:20:00Z")], SOIR, null),
+      "Image à l'écran : géostationnaire, prises le 5 déc. de 21 h 49 à 22 h 20 UTC (à l'instant)",
+    );
+    // Au-delà, la plage du jour.
+    assert.equal(
+      resumeImagerie([geo("2026-12-05T22:10:00Z"), geo("2026-12-05T21:30:00Z")], SOIR, null),
+      "Image à l'écran : géostationnaire, prises le 5 déc. de 21 h 30 à 22 h 10 UTC (il y a 10 min)",
+    );
+    // D'un jour à l'autre.
+    assert.equal(
+      resumeImagerie([geo("2026-12-04T23:40:00Z"), geo("2026-12-05T00:20:00Z")], SOIR, null),
+      "Image à l'écran : géostationnaire, prises du 4 déc. 23 h 40 UTC au 5 déc. 0 h 20 UTC (il y a 22 h)",
+    );
+  });
+
+  it("les groupes du plus fourni au moins fourni, quel que soit l'ordre d'arrivée ; NOAA-21 nommé", () => {
+    assert.equal(
+      resumeImagerie(
+        [
+          { via: "EMPTY", prise: "" },
+          { via: "VIIRS-NOAA21", prise: "2026-12-05T13:00:00Z" },
+          { via: "HIT:VIIRS-NOAA21", prise: "2026-12-05T13:00:00Z" },
+        ],
+        SOIR,
+        null,
+      ),
+      "Image à l'écran : VIIRS NOAA-21, passage du 5 déc. vers 13 h 00 UTC ±1 h (il y a environ 9 h 20) (2 tuiles) · sans image (1 tuile)",
+    );
+  });
+
+  it("le pas au sol : les résolutions natives de chaque source, et les sources inconnues", () => {
+    assert.equal(pasAuSol("VIIRS-NOAA20", 298, true, null), 375);
+    assert.equal(pasAuSol("MODIS-AQUA", 200, true, null), 250);
+    assert.equal(pasAuSol("GEO", 596, true, null), 1000);
+    // Une source sans résolution connue, ou pas encore reçue aux zooms de l'archive : la tuile.
+    assert.equal(pasAuSol("S2LIVE", 0.5, false, null), 0.5);
+    assert.equal(pasAuSol(undefined, 0.6, false, null), 0.6);
   });
 });

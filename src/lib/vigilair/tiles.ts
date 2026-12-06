@@ -661,16 +661,21 @@ function noterProvenance(url: string, h: Headers) {
  * Ce que la carte dit de son visible (image-a-l-ecran : source et heure de prise de ses tuiles),
  * pour les bandeaux hors de la carte : ils disent la même chose qu'elle, pas une source supposée.
  */
-let imageEcran = "";
+export type ImageALEcran = { texte: string; gsd: GsdRead | null };
+/** Rien de publié encore (et le rendu serveur) : une seule valeur, pour React. */
+export const AUCUNE_IMAGE_A_L_ECRAN: ImageALEcran = { texte: "", gsd: null };
+let imageEcran = AUCUNE_IMAGE_A_L_ECRAN;
 const ecouteImage = new Set<() => void>();
 
-export function publierImageALEcran(texte: string): void {
-  if (texte === imageEcran) return;
-  imageEcran = texte;
+/** La ligne de la carte et son pas au sol, ceux de l'écran : les bandeaux disent les mêmes. */
+export function publierImageALEcran(texte: string, gsd: GsdRead): void {
+  const avant = imageEcran;
+  if (texte === avant.texte && gsd.m === avant.gsd?.m && gsd.label === avant.gsd?.label) return;
+  imageEcran = { texte, gsd };
   for (const l of ecouteImage) l();
 }
 
-export function imageALEcran(): string {
+export function imageALEcran(): ImageALEcran {
   return imageEcran;
 }
 

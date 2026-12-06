@@ -19,7 +19,7 @@ import { TrackRail } from "@/components/vigilair/track-rail";
 import { WorldPhenomPanel } from "@/components/vigilair/world-phenom-panel";
 import { SCALE, type MapScale } from "@/lib/vigilair/geo";
 import { SAT_LAYERS, SAT_LAYER_LABEL, sceneAgeLabel } from "@/lib/vigilair/sat";
-import { coverBoard, formatGap, formatNeed, formatPx, imageALEcran, lastPixelScan, liveGsd as readLiveGsd, localImageryDominant, pixelBudgetLine, pixelSpan, realDetectLine, realDetects, subscribeImageALEcran, subscribeLocalImagery, subscribePixelScan, taskDeck } from "@/lib/vigilair/tiles";
+import { AUCUNE_IMAGE_A_L_ECRAN, coverBoard, formatGap, formatNeed, formatPx, imageALEcran, lastPixelScan, liveGsd as readLiveGsd, localImageryDominant, pixelBudgetLine, pixelSpan, realDetectLine, realDetects, subscribeImageALEcran, subscribeLocalImagery, subscribePixelScan, taskDeck } from "@/lib/vigilair/tiles";
 import { useVigilair } from "@/lib/vigilair/store";
 import { cn } from "@/lib/utils";
 
@@ -66,7 +66,10 @@ function TaskDeck() {
   const scan = useSyncExternalStore(subscribePixelScan, lastPixelScan, lastPixelScan);
   const lat = capture?.lat ?? viewOrigin.lat;
   const lon = capture?.lon ?? viewOrigin.lon;
-  const gsd = readLiveGsd(satLayer, SCALE[mapScale].tileZ, lat, lon);
+  // Le visible : le pas au sol de l'écran, celui que dit la carte ; sinon celui de l'échelle.
+  const ecran = useSyncExternalStore(subscribeImageALEcran, imageALEcran, () => AUCUNE_IMAGE_A_L_ECRAN);
+  const gsd =
+    satLayer === "vis" && ecran.gsd ? ecran.gsd : readLiveGsd(satLayer, SCALE[mapScale].tileZ, lat, lon);
   const rows = taskDeck(gsd.m, satLayer);
   const measured = realDetects(scan);
   const cover = coverBoard(gsd.m, satLayer, scan.voiture);
@@ -228,19 +231,24 @@ export function CopView() {
   const offline = useSyncExternalStore(subscribeLocalImagery, localImageryDominant, () => false);
   const reel = realDetectLine(scan);
 
-  const liveGsd = readLiveGsd(
-    satLayer,
-    SCALE[mapScale].tileZ,
-    capture?.lat ?? viewOrigin.lat,
-    capture?.lon ?? viewOrigin.lon,
-  );
+  // Le visible est dit par ses tuiles à l'écran (la ligne de la carte et son pas au sol), pas par
+  // l'échelle choisie.
+  const ecran = useSyncExternalStore(subscribeImageALEcran, imageALEcran, () => AUCUNE_IMAGE_A_L_ECRAN);
+  const liveGsd =
+    satLayer === "vis" && ecran.gsd
+      ? ecran.gsd
+      : readLiveGsd(
+          satLayer,
+          SCALE[mapScale].tileZ,
+          capture?.lat ?? viewOrigin.lat,
+          capture?.lon ?? viewOrigin.lon,
+        );
   const pxHomme = pixelSpan(liveGsd.m, "homme");
   const pxVoiture = pixelSpan(liveGsd.m, "voiture");
   const pxPirogue = pixelSpan(liveGsd.m, "pirogue");
 
   const identVis = mapScale === "ident" && satLayer === "vis";
-  // Le visible est dit par ses tuiles à l'écran (la ligne de la carte), pas par l'échelle choisie.
-  const imageEcran = useSyncExternalStore(subscribeImageALEcran, imageALEcran, () => "");
+  const imageEcran = ecran.texte;
   const ageIso =
     satLayer === "ir"
       ? satMeta?.irAt

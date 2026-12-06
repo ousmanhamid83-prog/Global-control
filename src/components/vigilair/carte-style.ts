@@ -752,6 +752,15 @@ export function couchesDonnees(p: Palette): LayerSpecification[] {
       filter: quoi("repere"),
       ...merge(t(["get", "nom"], { couleur: p.muted, decalage: [0.9, -0.7], chevauche: true })),
     },
+    // Le liseré sombre des anneaux : éteint sur la carte, allumé sur l'écran radar, où les anneaux
+    // doivent se lire sur une imagerie claire (nuages, désert).
+    {
+      id: "anneaux-lisere",
+      type: "line",
+      source: "anneaux",
+      filter: ["==", ["geometry-type"], "LineString"],
+      paint: { "line-color": "#000000", "line-opacity": 0, "line-width": 3 },
+    },
     {
       id: "anneaux",
       type: "line",

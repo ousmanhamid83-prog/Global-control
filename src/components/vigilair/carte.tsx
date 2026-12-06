@@ -570,7 +570,8 @@ function mettreAJour(
         : HOME
       : (pic?.antenne ?? ANTENNE_INCONNUE);
   // L'écran radar : ses anneaux et relèvements se lisent sur l'imagerie, même claire.
-  c.setPaintProperty("anneaux", "line-opacity", vue.portee ? 0.5 : 0.16);
+  c.setPaintProperty("anneaux", "line-opacity", vue.portee ? 0.7 : 0.16);
+  c.setPaintProperty("anneaux-lisere", "line-opacity", vue.portee ? 0.45 : 0);
   donner(
     "anneaux",
     vue.portee
@@ -608,7 +609,7 @@ function mettreAJour(
     : couche === "vis"
       ? creditVisible(c, zTuile, centre)
       : satCredit(zTuile, couche, st.satMeta);
-  if (couche === "vis") publierImageALEcran(credit);
+  if (couche === "vis") publierImageALEcran(credit, gsd);
   poserLegende({ echelle, credit });
   const div = c.getContainer();
   div.dataset.pistes = String(visibles.length);

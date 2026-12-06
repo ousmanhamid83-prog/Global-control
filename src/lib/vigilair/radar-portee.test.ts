@@ -133,4 +133,41 @@ describe("l'écran radar en clair : les pistes reçues dans la portée", () => {
       ["u2", true],
     ]);
   });
+
+  it("aux limites : la piste à la portée exacte est dedans, une piste dehors n'arrête pas la liste", () => {
+    const bord = piste({ id: "bord", lat: 13.1, lon: 15.6 });
+    const portee = haversineKm(FTTJ.lat, FTTJ.lon, bord.lat, bord.lon);
+    const lignes = lignesPortee(
+      [piste({ id: "dehors", lat: 20 }), bord, piste({ id: "pres", lat: 12.2 })],
+      FTTJ,
+      portee,
+      null,
+      true,
+    );
+    assert.deepEqual(
+      lignes.map((l) => l.id),
+      ["pres", "bord"],
+    );
+  });
+
+  it("le rayon d'incertitude est dit dès 1 km, pas en dessous", () => {
+    const [a, b] = lignesPortee(
+      [piste({ id: "a", lat: 12.14, posRcKm: 1 }), piste({ id: "b", lat: 12.15, posRcKm: 0.99 })],
+      FTTJ,
+      50,
+      null,
+      true,
+    );
+    assert.equal(a!.position, "ADS-B ±1,0 km");
+    assert.equal(b!.position, "ADS-B");
+  });
+
+  it("déclinaison ouest (Dakar, −5,7°) près du nord : le relèvement magnétique repasse au-dessus de 0°", () => {
+    const dakar = { lat: 14.74, lon: -17.49 };
+    const t = piste({ lat: 15.74, lon: -17.53 });
+    const vrai = headingBetween(dakar.lat, dakar.lon, t.lat, t.lon);
+    assert.ok(vrai > 357, String(vrai));
+    const [l] = lignesPortee([t], dakar, 250, -5.7, false);
+    assert.ok(Math.abs(l!.releve - (vrai + 5.7 - 360)) < 1e-9, String(l!.releve));
+  });
 });

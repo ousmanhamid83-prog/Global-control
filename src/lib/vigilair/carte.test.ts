@@ -363,6 +363,16 @@ describe("carte : anneaux, mesure, images de nos sources", () => {
         );
       }
     }
+    // Un anneau lisse : 192 pas, et le point de départ répété pour le fermer.
+    assert.equal((anneaux[3]!.geometry as { coordinates: Position[] }).coordinates.length, 193);
+    // Les noms des relèvements juste au-delà du bord : à 105 % de la portée, à leur relèvement.
+    for (const nom of ["N", "090"]) {
+      const f = points.find((p) => p.properties.nom === nom)!;
+      const [lo, la] = lieu(f);
+      assert.ok(Math.abs(haversineKm(antenne.lat, antenne.lon, la, lo) - 262.5) < 0.01, nom);
+      const cap = headingBetween(antenne.lat, antenne.lon, la, lo);
+      assert.ok(Math.abs(cap - (nom === "N" ? 0 : 90)) < 0.01 || cap > 359.99, `${nom} : ${cap}`);
+    }
     // Les rayons : de 8 % de la portée à la portée, chacun à son relèvement vrai.
     const rayons = c.features.filter(
       (f) => f.geometry.type === "LineString" && "cap" in f.properties,
@@ -406,6 +416,40 @@ describe("carte : anneaux, mesure, images de nos sources", () => {
         [
           [-179, 0],
           [-170, 0],
+        ],
+      ],
+    );
+    // Un saut de 180° pile n'est pas un passage d'antiméridien ; 180,5°, si.
+    assert.deepEqual(
+      troncons([
+        [-90, 0],
+        [90, 0],
+      ]),
+      [
+        [
+          [-90, 0],
+          [90, 0],
+        ],
+      ],
+    );
+    assert.equal(
+      troncons([
+        [179.9, 0],
+        [-0.6, 0],
+      ]).length,
+      0,
+    );
+    // Un dernier bout d'un seul point ne fait pas de trait non plus.
+    assert.deepEqual(
+      troncons([
+        [178, 0],
+        [179, 0],
+        [-179, 0],
+      ]),
+      [
+        [
+          [178, 0],
+          [179, 0],
         ],
       ],
     );
