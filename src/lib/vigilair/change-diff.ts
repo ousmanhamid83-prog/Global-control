@@ -108,6 +108,81 @@ export function diffHeatmap(
 }
 
 /**
+ * NDVI sous lequel un pixel est du sol nu, du bâti ou de l'eau. Mesuré à Komé (paire du 31 octobre
+ * et du 15 décembre 2026) : les pixels qui « changeaient » avaient un NDVI de 0,2 à 0,4 fin octobre
+ * et de 0 à 0,2 mi-décembre — la savane qui sèche, pas une activité.
+ */
+export const NDVI_SOL = 0.2;
+
+/** Le NDVI d'un pixel d'une image NDVI rendue en gris (−1 → 0, +1 → 255) ; null sans donnée. */
+export function ndviDuPixel(gris: Uint8ClampedArray | Uint8Array, i: number): number | null {
+  if (gris[i * 4 + 3] === 0) return null;
+  return (gris[i * 4] / 255) * 2 - 1;
+}
+
+export type ChangementClasse = DiffResult & {
+  /** Part du cadre comparé qui a changé sur du sol nu aux deux dates. */
+  solFrac: number;
+  /** Part qui a changé là où il y a de la végétation à l'une des dates : la saison, d'abord. */
+  vegFrac: number;
+  /** Les zones connexes de sol nu changé (4 pixels au moins), de la plus grande à la plus petite. */
+  zonesSol: MoveBlob[];
+};
+
+/**
+ * Le changement entre deux passages, trié par le NDVI des deux dates. Changé sur du SOL NU aux deux
+ * dates (NDVI < 0,2 avant et après) : une fosse, une piste, un bâtiment, un engin, de l'eau qui
+ * monte — c'est ce qui compte pour la sonnerie, et le calque le teinte en orange. Changé là où il
+ * y a de la VÉGÉTATION à l'une des dates : la savane qui sèche ou reverdit, d'abord ; le calque le
+ * teinte en vert pâle, à l'œil de l'opérateur. Un défrichage tombe dans cette seconde part le jour
+ * où il a lieu ; le passage suivant, la fosse qui s'agrandit sur le sol nu, fait sonner.
+ * Sans NDVI lisible pour un pixel, il est rangé avec la végétation : on ne sonne pas sur un doute.
+ */
+export function classerChangement(
+  before: Uint8ClampedArray | Uint8Array,
+  after: Uint8ClampedArray | Uint8Array,
+  ndviAvant: Uint8ClampedArray | Uint8Array,
+  ndviApres: Uint8ClampedArray | Uint8Array,
+  width: number,
+  height: number,
+  opts: DiffOptions = {},
+): ChangementClasse {
+  const res = diffHeatmap(before, after, width, height, { ...opts, mask: true });
+  const masque = res.mask!;
+  let sol = 0;
+  let veg = 0;
+  const masqueSol = new Uint8Array(width * height);
+  for (let i = 0; i < width * height; i++) {
+    if (!masque[i]) continue;
+    const a = ndviDuPixel(ndviAvant, i);
+    const b = ndviDuPixel(ndviApres, i);
+    if (a != null && b != null && a < NDVI_SOL && b < NDVI_SOL) {
+      sol++;
+      masqueSol[i] = 1;
+      continue;
+    }
+    veg++;
+    const p = i * 4;
+    res.overlay[p] = 190;
+    res.overlay[p + 1] = 220;
+    res.overlay[p + 2] = 90;
+    res.overlay[p + 3] = 70;
+  }
+  return {
+    ...res,
+    mask: opts.mask ? masque : undefined,
+    solFrac: res.compared ? sol / res.compared : 0,
+    vegFrac: res.compared ? veg / res.compared : 0,
+    zonesSol: allBlobs(masqueSol, width, height, 4).sort((x, y) => y.area - x.area),
+  };
+}
+
+/** La surface d'une zone en hectares, à `mpp` mètres par pixel. */
+export function hectares(pixels: number, mpp: number): number {
+  return (pixels * mpp * mpp) / 10_000;
+}
+
+/**
  * Regroupe les pixels en mouvement en ZONES connexes (4-connexité, pile itérative — pas de récursion).
  * Renvoie TOUTES les zones ≥ minArea (boîte + aire + centre). Pure : géométrie de changement, aucun
  * modèle, aucune identité.

@@ -3,7 +3,11 @@ import { test } from "node:test";
 import {
   allBlobs,
   blobStats,
+  classerChangement,
   diffHeatmap,
+  hectares,
+  NDVI_SOL,
+  ndviDuPixel,
   foregroundDiff,
   frameHeading,
   isGlobalChange,
@@ -235,4 +239,103 @@ test("frameHeading : sens écran sur 8 secteurs, dy vers le bas", () => {
   assert.equal(frameHeading(0, 5), "bas"); // +y (vers le bas)
   assert.equal(frameHeading(5, -5), "haut-droite");
   assert.equal(frameHeading(-5, 5), "bas-gauche");
+});
+
+/** Une image NDVI rendue en gris (−1 → 0, +1 → 255), d'un NDVI uniforme. */
+function ndviGris(w: number, h: number, ndvi: number, alpha = 255): Uint8ClampedArray {
+  const v = Math.round(((ndvi + 1) / 2) * 255);
+  const a = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < w * h; i++) {
+    a[i * 4] = a[i * 4 + 1] = a[i * 4 + 2] = v;
+    a[i * 4 + 3] = alpha;
+  }
+  return a;
+}
+
+test("NDVI d'une image grise : −1 à 0, +1 à 255, rien sans donnée", () => {
+  const img = ndviGris(2, 1, 0.3);
+  assert.ok(Math.abs(ndviDuPixel(img, 0)! - 0.3) < 0.005);
+  assert.equal(ndviDuPixel(ndviGris(1, 1, 0.3, 0), 0), null);
+  assert.equal(NDVI_SOL, 0.2);
+});
+
+test("le changement trié par NDVI : sol nu aux deux dates (sonne), végétation (saison)", () => {
+  const w = 10;
+  const h = 1;
+  const avant = fill(w, h, 100, 100, 100);
+  const apres = fill(w, h, 100, 100, 100);
+  const nAvant = ndviGris(w, h, 0.1);
+  const nApres = ndviGris(w, h, 0.1);
+  const changer = (x: number) => {
+    apres[x * 4] = 210;
+    apres[x * 4 + 1] = 200;
+    apres[x * 4 + 2] = 180;
+  };
+  const ndvi = (img: Uint8ClampedArray, x: number, v: number) => {
+    img.set(ndviGris(1, 1, v).subarray(0, 4), x * 4);
+  };
+  // 0 : une piste neuve sur sol nu (0,1 → 0,08).
+  changer(0);
+  ndvi(nApres, 0, 0.08);
+  // 1 : la savane qui sèche (0,32 → 0,12), comme à Komé de fin octobre à mi-décembre.
+  changer(1);
+  ndvi(nAvant, 1, 0.32);
+  ndvi(nApres, 1, 0.12);
+  // 2 : la végétation qui reverdit (0,1 → 0,35).
+  changer(2);
+  ndvi(nApres, 2, 0.35);
+  // 3 : un défrichage (0,45 → 0,05) : la végétation d'abord, le jour où il a lieu.
+  changer(3);
+  ndvi(nAvant, 3, 0.45);
+  ndvi(nApres, 3, 0.05);
+  // 4 : un changement où le NDVI manque : rangé avec la végétation, pas de sonnerie sur un doute.
+  changer(4);
+  nApres[4 * 4 + 3] = 0;
+  // 5 à 9 : rien ne change (même un NDVI qui baisse ne compte pas sans changement visible).
+  ndvi(nApres, 7, -0.2);
+  const r = classerChangement(avant, apres, nAvant, nApres, w, h, { threshold: 30 });
+  assert.equal(r.compared, 10);
+  assert.ok(Math.abs(r.changedFrac - 0.5) < 1e-9);
+  assert.ok(Math.abs(r.solFrac - 0.1) < 1e-9, `sol ${r.solFrac}`);
+  assert.ok(Math.abs(r.vegFrac - 0.4) < 1e-9, `végétation ${r.vegFrac}`);
+  // Le calque : orange sur le sol nu, vert pâle sur la végétation, rien ailleurs.
+  assert.deepEqual([...r.overlay.subarray(0, 4)], [255, 64, 0, 150]);
+  assert.deepEqual([...r.overlay.subarray(4, 8)], [190, 220, 90, 70]);
+  assert.equal(r.overlay[7 * 4 + 3], 0);
+  assert.equal(r.mask, undefined, "pas de masque sans le demander");
+  assert.equal(classerChangement(avant, apres, nAvant, nApres, w, h, { mask: true }).mask?.length, 10);
+});
+
+test("le changement trié : un pixel sans image à une date n'est ni compté ni coloré", () => {
+  const avant = fill(2, 1, 100, 100, 100);
+  const apres = fill(2, 1, 220, 210, 190);
+  avant.set([0, 0, 0, 0], 0);
+  const r = classerChangement(avant, apres, ndviGris(2, 1, 0.1), ndviGris(2, 1, 0.1), 2, 1);
+  assert.equal(r.compared, 1);
+  assert.equal(r.solFrac, 1);
+  assert.equal(r.overlay[3], 0);
+});
+
+test("les zones de sol nu changé, de la plus grande à la plus petite, et leur surface en hectares", () => {
+  const w = 12;
+  const h = 6;
+  const avant = fill(w, h, 100, 100, 100);
+  const apres = fill(w, h, 100, 100, 100);
+  const nAvant = ndviGris(w, h, 0.1);
+  const nApres = ndviGris(w, h, 0.1);
+  const peindre = (x0: number, y0: number, l: number, hh: number) => {
+    for (let y = y0; y < y0 + hh; y++)
+      for (let x = x0; x < x0 + l; x++) apres.set([220, 205, 180, 255], (y * w + x) * 4);
+  };
+  peindre(0, 0, 2, 2); // 4 px : une petite zone
+  peindre(5, 1, 3, 3); // 9 px : la plus grande
+  peindre(10, 5, 1, 1); // 1 px : sous les 4 px, pas une zone
+  const r = classerChangement(avant, apres, nAvant, nApres, w, h, { threshold: 30 });
+  assert.deepEqual(
+    r.zonesSol.map((z) => z.area),
+    [9, 4],
+  );
+  // À 25 m par pixel (cadre de 16 km sur 640 px), 9 px = 0,5625 ha ; 320 px = 20 ha.
+  assert.equal(hectares(9, 25), 0.5625);
+  assert.equal(hectares(320, 25), 20);
 });

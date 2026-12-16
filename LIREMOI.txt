@@ -815,11 +815,20 @@ Revue complète du 16 décembre 2026 : réglages sans effet, textes faux, trous 
   Computer, chacune datée de sa prise. Vu en vrai : couche à Komé, « Sentinel-2, prise le 15 déc.
   9 h 14 UTC (il y a 31 h) » ; comparateur de Komé en 2,8 s, Sentinel-2B du 31 octobre 9 h 11 UTC
   contre Sentinel-2C du 15 décembre 9 h 14 UTC, nuages < 0,1 %.
-- À SAVOIR (pas corrigé, mesuré) : entre fin octobre et mi-décembre, la végétation sèche. À Komé,
-  le comparateur donne 19,2 % de « changement », surtout des champs et de la brousse passés du vert
-  au brun ; le seuil par défaut de la surveillance automatique est 8 %. Allumée en cette saison, elle
-  sonnerait sur la saison, pas sur un engin. Correction possible : écarter les pixels végétaux
-  (indice NDVI, bandes rouge et proche infrarouge, que Planetary Computer sert aussi).
+- LA SURVEILLANCE DE CHANGEMENT SONNAIT SUR LA SAISON, ET JAMAIS SUR UNE FOSSE. Mesuré à Komé sur
+  la vraie paire (Sentinel-2B du 31 octobre, Sentinel-2C du 15 décembre) : 19,2 % de « changement »,
+  dont 17,1 % de savane qui sèche (NDVI de 0,2–0,4 à 0–0,2). Le seuil était en % du cadre (8 %) :
+  une fosse neuve de 500 m × 500 m n'en fait que 0,1 % ; il ne pouvait sonner que sur la saison.
+  Maintenant : (1) le NDVI des deux passages (proche infrarouge, servi par Planetary Computer)
+  sépare le SOL NU, qui compte, de la VÉGÉTATION qui sèche ou reverdit, montrée en vert pâle sans
+  sonner ; (2) la surveillance compare le DERNIER PASSAGE CLAIR AU PRÉCÉDENT (4 à 30 jours avant,
+  10 % de nuages au plus, tout le cadre couvert) au lieu d'une fenêtre de 45 jours ; (3) le seuil est
+  en HECTARES : la plus grande zone de sol nu changé. Mesuré à Komé entre deux passages clairs (5 →
+  15 décembre) : 1,3 % de changement, 1 % de sol nu, plus grande zone 11,3 ha (champs récoltés, sol
+  qui sèche) ; le défaut est donc 20 ha. Vu en vrai, seuil abaissé à 5 ha : « Komé · 11,3 ha de sol
+  nu ont changé entre les passages du 2026-12-05 et du 2026-12-15 ». Une alerte par site et par
+  paire de passages : la même paire ne resonne plus toutes les 6 h. Un défrichage tombe dans la
+  végétation le jour où il a lieu ; le passage suivant, la fosse qui s'agrandit sur le sol nu sonne.
 - CODE MORT retiré : l'état « hebdomadaire activé » de l'intendant, jamais lu ; l'heure de l'image
   visible, de Sentinel-2 et du relief dans les métadonnées d'imagerie, plus lues depuis que les
   tuiles disent leur date ; le crédit « clé Copernicus à configurer » de la couche Sentinel-2 ; une
@@ -2072,10 +2081,12 @@ Imagerie Sentinel-2 (Copernicus) — Capteurs > Outils, couche « Sentinel-2 »
 
 Détection auto pour les sites (Capteurs > Changement > Sites surveillés)
 - CHANGEMENT AUTO : interrupteur « Surveillance changement auto (Sentinel-2) ». Le poste passe en
-  revue les sites (un toutes les 3 min), compare seul les deux passages, et SONNE si la zone a bougé
-  au-delà du seuil réglable (% du cadre). C'est de la détection de CHANGEMENT (piste/bâtiment/engin
-  neuf), PAS d'objet ni d'identité. Marche sans clé (deux scènes publiques datées, voir le
-  comparateur) ; la clé Copernicus, si elle est posée, passe avant.
+  revue les sites (un toutes les 3 min), compare seul le dernier passage clair de chaque site au
+  précédent, et SONNE si une zone de SOL NU de plus du seuil réglable (en hectares, 20 par défaut) a
+  changé ; la végétation qui sèche ou reverdit ne sonne pas (NDVI). Une alerte par site et par
+  nouvelle paire de passages. C'est de la détection de CHANGEMENT (fosse, piste, bâtiment, engin),
+  PAS d'objet ni d'identité. Marche sans clé (scènes publiques datées) ; la clé Copernicus ne sert
+  qu'en repli, sans NDVI (toute zone changée compte alors).
 - PAR SITE : à l'ajout, « Intrusion aérienne armée » (on/off) et « Rayon alerte phénomènes (km) »
   propre au site (sinon défaut : feu 40 km, crue/séisme 200 km). Les badges « désarmé » / « alerte
   N km » le rappellent dans la liste.
@@ -2384,16 +2395,21 @@ Comparateur avant/après — Capteurs > onglet « Changement »
 - Pas de direct : un satellite ne repasse que tous les quelques jours. On ne traque pas une voiture
   qui roule ; on compare deux PASSAGES DATÉS du même périmètre. C'est pour ça qu'on lance des
   satellites : chaque passage est une date, et le changement se lit ENTRE deux dates.
-- Choisir un site minier, « Analyser le périmètre » : le poste va chercher deux images
-  Sentinel-2 10 m du même cadre — une récente (20 derniers jours) et une ancienne (fenêtre de 20 j
-  finissant il y a 45 j). SANS CLÉ : pour chaque fenêtre, LA scène la moins nuageuse qui couvre tout
-  le cadre (un site à cheval sur deux tuiles Sentinel-2 n'est souvent couvert que par l'une), avec
-  son satellite, son heure de prise et ses nuages (« Sentinel-2B · prise le 2026-12-13 09:23 UTC ·
-  nuages < 0,1 % sur la scène ») ; une scène qui ne couvre qu'une partie le dit. Avec la clé, deux
-  composites Copernicus. Le cadre a son vrai rayon au sol à toute latitude (avant : vrai à
-  l'équateur, 30 % trop petit à 45°). Un curseur (swipe) montre l'avant et l'après ; le bouton « Afficher le changement »
-  allume en orange ce qui a bougé (une piste neuve, un bâtiment, un engin apparu) et donne un % de
-  changement estimé.
+- Choisir un site minier et l'ÉCART, puis « Analyser le périmètre » : deux scènes Sentinel-2
+  10 m DATÉES du même cadre, avec leur NDVI. Écart « Passage précédent » (défaut, comme la
+  surveillance) : le dernier passage clair (≤ 10 % de nuages) qui couvre tout le cadre, et le
+  précédent, 4 à 30 jours avant. Écart « ~45 jours » : la scène la moins nuageuse des 20 derniers
+  jours contre celle d'une fenêtre de 20 jours finissant 45 jours avant ; la saison s'y mêle. Chaque
+  scène dit son satellite, son heure de prise et ses nuages (« Sentinel-2C · prise le 2026-12-15
+  09:14 UTC · nuages < 0,1 % sur la scène ») ; un site à cheval sur deux tuiles Sentinel-2 prend la
+  scène qui le couvre en entier. Le cadre a son vrai rayon au sol à toute latitude (avant : vrai à
+  l'équateur, 30 % trop petit à 45°). Un curseur (swipe) montre l'avant et l'après ; « Afficher le
+  changement » allume en ORANGE ce qui a changé sur le sol nu (fosse, piste, bâtiment, engin) et en
+  VERT PÂLE la végétation qui sèche ou reverdit, et la ligne dit les deux parts et les plus grandes
+  zones de sol nu en hectares. Komé, vu en vrai : passage précédent (5 → 15 déc.) 1,3 %, sol nu 1 %
+  (11,3, 5,6 et 5,3 ha), végétation 0,3 % ; ~45 jours (31 oct. → 15 déc.) 19,2 %, sol nu 2,1 %
+  (24,1, 11,7 et 8,1 ha), végétation 17,1 %. Les scènes publiques passent d'abord ; les composites
+  Copernicus, avec la clé, ne servent qu'en repli (sans NDVI, sans date de prise).
 - Honnêteté : c'est une DIFFÉRENCE D'IMAGE, pas une détection d'objet ni une identification. À 10 m
   on lit une piste ou un carreau, jamais une voiture isolée ni un visage (comme Google montre la
   scène mais floute les plaques). Réception / lecture seule : le poste lit des images publiques, il
@@ -2573,6 +2589,10 @@ Mesuré de nouveau le 24 novembre 2026, toute l'Afrique et tout le Moyen-Orient 
 à 301 appareils à la fois au-dessus du Moyen-Orient, le Golfe et la Turquie en tête ; de 68 à 96
 au-dessus de l'Afrique ; l'Iran, l'Irak et l'ouest de l'Arabie restent vides faute de récepteurs
 chez les agrégateurs, pas faute de cellule.
+Mesuré de nouveau le 16 décembre 2026 vers 17 h 45 UTC, cinq réseaux publics, 460 km autour de
+N'Djamena, Abéché, Niamey, Khartoum et Kano : adsb.fi et adsb.lol, 0 avion ; airplanes.live et
+adsb.one refusent l'accès (403, non contourné) ; OpenSky ne répond pas d'ici (503). Sans récepteur
+au sol au Tchad, aucun réseau public ne voit ces avions : l'antenne du poste reste la seule voie.
 
 Liaison Internet du site (wifi opérateur / Starlink / Thuraya) — Capteurs > Outils
 - Ces liens sont gérés par le SYSTÈME (Windows/Linux) : on connecte le PC au wifi, à Starlink ou au

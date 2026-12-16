@@ -1512,10 +1512,11 @@ export const sentinelCheck = createServerFn({ method: "GET" })
  */
 export const fetchChangePair = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((raw: { lat?: number; lon?: number; radiusKm?: number }) => ({
+  .validator((raw: { lat?: number; lon?: number; radiusKm?: number; ecart?: string }) => ({
     lat: Number(raw?.lat),
     lon: Number(raw?.lon),
     radiusKm: Number(raw?.radiusKm),
+    ecart: raw?.ecart === "45j" ? ("45j" as const) : ("suivant" as const),
   }))
   .handler(async ({ data }): Promise<import("./sentinelhub.server").ChangePair> => {
     const sh = await import("./sentinelhub.server");
@@ -1529,7 +1530,7 @@ export const fetchChangePair = createServerFn({ method: "POST" })
       Number.isFinite(data.radiusKm) &&
       data.radiusKm > 0;
     if (!okCoords) return { ok: false, configured: sh.sentinelConfigured(), reason: "coordonnées invalides" };
-    return sh.sentinelChangePair(data.lat, data.lon, data.radiusKm);
+    return sh.sentinelChangePair(data.lat, data.lon, data.radiusKm, data.ecart);
   });
 
 /** Phonie ATC — état de l'enregistrement du flux public (réception seule). */

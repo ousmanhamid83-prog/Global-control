@@ -136,9 +136,13 @@ export async function sentinelTile(z: number, x: number, y: number): Promise<S2T
   };
 }
 
-/** Une image du comparateur : sa fenêtre de dates, et, pour une scène seule, sa prise exacte. */
+/**
+ * Une image du comparateur : sa fenêtre de dates, et, pour une scène seule, sa prise exacte et son
+ * NDVI (gris, −1 → 0, +1 → 255) qui sépare la végétation du sol nu.
+ */
 export type ChangeScene = {
   dataUrl: string;
+  ndviUrl?: string;
   from: string;
   to: string;
   label: string;
@@ -150,6 +154,8 @@ export type ChangePair =
       site: string;
       mpp: number;
       px: number;
+      /** Le passage précédent, ou ~45 jours avant (voir sentinel-public.ts). */
+      ecart: "suivant" | "45j";
       /** D'où viennent les deux images, et comment elles sont faites. */
       source: string;
       before: ChangeScene;
@@ -168,12 +174,18 @@ function fmtDay(d: Date): string {
  * Réception / lecture seule : le poste lit des images publiques, il ne commande aucun satellite.
  * 10 m : on lit une piste nouvelle, un bâtiment, un engin apparu — pas une voiture ni une identité.
  */
-export async function sentinelChangePair(lat: number, lon: number, radiusKm: number): Promise<ChangePair> {
-  if (!sentinelConfigured()) {
-    // Sans clé : deux scènes publiques datées (Planetary Computer), sur le même cadre.
-    const { paireSentinelPublique } = await import("./sentinel-public.server");
-    return paireSentinelPublique(lat, lon, radiusKm);
-  }
+export async function sentinelChangePair(
+  lat: number,
+  lon: number,
+  radiusKm: number,
+  ecart: "suivant" | "45j" = "suivant",
+): Promise<ChangePair> {
+  // D'abord deux scènes publiques DATÉES et leur NDVI (Planetary Computer) : un composite sans date
+  // ni proche infrarouge trie mal la saison de l'activité. Les composites Copernicus, avec la clé,
+  // ne servent que de repli (fenêtres de 45 jours, sans NDVI).
+  const { paireSentinelPublique } = await import("./sentinel-public.server");
+  const pub = await paireSentinelPublique(lat, lon, radiusKm, ecart);
+  if (pub.ok || !sentinelConfigured()) return pub;
   // Le même cadre que sans clé : rayon borné à 2–8 km, vrai au sol à toutes les latitudes.
   const { cadrePaire, fenetresPaire, PX_PAIRE: PX } = await import("./sentinel-public");
   const { bbox, mpp } = cadrePaire(lat, lon, radiusKm);
@@ -199,7 +211,8 @@ export async function sentinelChangePair(lat: number, lon: number, radiusKm: num
     site: `${lat.toFixed(4)}, ${lon.toFixed(4)}`,
     mpp,
     px: PX,
-    source: `Sentinel-2 L2A · Copernicus · composite moins nuageux ≤ ${WINDOW_DAYS} j par fenêtre`,
+    ecart: "45j",
+    source: `Sentinel-2 L2A · Copernicus · composite moins nuageux ≤ ${WINDOW_DAYS} j par fenêtre (repli, sans NDVI)`,
     before: { dataUrl: toUrl(beforeBuf), from: fmtDay(bFrom), to: fmtDay(bTo), label: "ancien" },
     after: { dataUrl: toUrl(afterBuf), from: fmtDay(aFrom), to: fmtDay(now), label: "récent" },
   };

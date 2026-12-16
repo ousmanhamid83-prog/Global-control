@@ -8,11 +8,15 @@ import {
   corpsScene,
   detailPassage,
   fenetre,
+  fenetrePrecedente,
   fenetresPaire,
   meilleurPassage,
+  NUAGES_SUIVI,
+  passageRecent,
   NUAGES_MAX,
   PX_PAIRE,
   sceneDe,
+  urlNdvi,
   urlPassage,
   urlTuile,
 } from "./sentinel-public.ts";
@@ -270,6 +274,47 @@ describe("le comparateur avant/après sans clé : deux scènes datées, le même
     assert.equal(
       detailPassage({ prise: "2026-10-29T09:21:11Z", satellite: null, nuages: null }),
       "Sentinel-2 · prise le 2026-10-29 09:21 UTC",
+    );
+  });
+
+  it("le suivi : le passage précédent est cherché de 30 à 4 jours avant le récent", () => {
+    const [debut, fin] = fenetrePrecedente("2026-12-15T09:14:01Z");
+    assert.equal(new Date(debut).toISOString(), "2026-11-15T09:14:01.000Z");
+    assert.equal(new Date(fin).toISOString(), "2026-12-11T09:14:01.000Z");
+  });
+
+  it("le suivi : les plus récentes d'abord, à 10 % de nuages au plus", () => {
+    const c = corpsPassages(coins, [MAINTENANT - 20 * JOUR, MAINTENANT], "date", NUAGES_SUIVI);
+    assert.deepEqual(c.sortby, [{ field: "datetime", direction: "desc" }]);
+    assert.deepEqual(c.query, { "eo:cloud_cover": { lte: 10 } });
+    assert.equal("query" in corpsPassages(coins, [0, 1]), false, "sans plafond, pas de filtre");
+  });
+
+  it("le suivi prend le passage le plus récent qui couvre TOUT le cadre", () => {
+    // Komé, mesuré le 16 décembre 2026 : le 15 décembre (Sentinel-2C) puis le 5 décembre.
+    const reponse = {
+      features: [
+        scene("partiel-17", 0, "2026-12-17T09:14:01Z", partielle),
+        scene("entier-05", 0.09, "2026-12-05T09:13:51Z", entiere),
+        scene("entier-15", 0, "2026-12-15T09:14:01Z", entiere),
+      ],
+    };
+    assert.equal(passageRecent(reponse, coins)?.id, "entier-15");
+    assert.equal(
+      passageRecent({ features: [scene("partiel", 0, "2026-12-17T09:14:01Z", partielle)] }, coins),
+      null,
+      "un cadre couvert à moitié ne se compare pas",
+    );
+    assert.equal(passageRecent(null, coins), null);
+  });
+
+  it("le NDVI d'un passage : (B08 − B04) / (B08 + B04), de −1 à +1, sur le même cadre", () => {
+    assert.equal(
+      urlNdvi("S2C_MSIL2A_20261215T091401_R050_T33PXK_20261215T125122", [1, 2, 3, 4]),
+      "https://planetarycomputer.microsoft.com/api/data/v1/item/bbox/1,2,3,4/640x640.png" +
+        "?collection=sentinel-2-l2a&item=S2C_MSIL2A_20261215T091401_R050_T33PXK_20261215T125122" +
+        "&assets=B08&assets=B04&asset_as_band=true&expression=(B08-B04)%2F(B08%2BB04)" +
+        "&rescale=-1,1&coord_crs=epsg%3A3857&dst_crs=epsg%3A3857&nodata=0",
     );
   });
 });

@@ -3,7 +3,7 @@ import { GitCompare, Loader2, MapPin, Plus, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { diffHeatmap } from "@/lib/vigilair/change-diff";
+import { classerChangement, diffHeatmap, hectares } from "@/lib/vigilair/change-diff";
 import { CapteursSol } from "@/components/vigilair/capteurs-sol";
 import { DronesReglages } from "@/components/vigilair/drones-reglages";
 import { addDrone, discoverOnvifClient, dronesSnapshot, dronesServerSnapshot, registerCamerasClient, removeDrone, scanRangeClient, scanSourceClient, setDroneRule, setDroneZones, sourceZones, subscribeDrones } from "@/lib/vigilair/drones";
@@ -23,6 +23,11 @@ import {
 
 type Pair = Awaited<ReturnType<typeof fetchChangePair>>;
 type SiteOpt = { id: string; label: string; lat: number; lon: number; radiusKm: number; custom: boolean };
+
+/** Un pourcentage à la française : « 1,3 % », l'espace insécable avant le signe. */
+function pourcent(v: number): string {
+  return `${v.toLocaleString("fr-FR")}\u00a0%`;
+}
 
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -474,7 +479,10 @@ function SiteManager() {
           <span className="font-medium text-fg">Surveillance changement auto (Sentinel-2)</span>
         </label>
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <span>Le poste compare seul les passages des sites et sonne si la zone a bougé au-delà de</span>
+          <span>
+            Le poste compare seul le dernier passage clair de chaque site au précédent, et sonne si une
+            zone de sol nu de plus de
+          </span>
           <Input
             data-site="threshold"
             className="w-16"
@@ -485,12 +493,14 @@ function SiteManager() {
               if (Number.isFinite(n)) setChangeThreshold(n);
             }}
           />
-          <span>% du cadre.</span>
+          <span>ha a changé.</span>
         </div>
         <p className="text-[11px] text-muted-foreground">
-          Détection de CHANGEMENT (piste/bâtiment/engin neuf), pas d'objet ni d'identité. Un site toutes
-          les 3 min. Sans clé : deux scènes Sentinel-2 publiques datées (Planetary Computer) ; la clé
-          Copernicus, si elle est posée, passe avant.
+          Détection de CHANGEMENT (fosse, piste, bâtiment, engin), pas d'objet ni d'identité. Le NDVI
+          écarte la végétation qui sèche ou reverdit : à Komé, de fin octobre à mi-décembre, elle
+          faisait 19 % de « changement ». Mesuré entre deux passages clairs en saison sèche (5 → 15
+          décembre) : 11 ha au plus de champs et de sol qui sèche ; 20 ha par défaut restent au-dessus.
+          Une alerte par site et par nouveau passage. Un site toutes les 3 min.
         </p>
       </div>
 
@@ -1228,7 +1238,13 @@ export function ChangeCompare() {
   const [busy, setBusy] = useState(false);
   const [swipe, setSwipe] = useState(50);
   const [showDiff, setShowDiff] = useState(false);
-  const [changedPct, setChangedPct] = useState<number | null>(null);
+  const [ecart, setEcart] = useState<"suivant" | "45j">("suivant");
+  const [mesure, setMesure] = useState<{
+    brut: number;
+    sol: number | null;
+    veg: number | null;
+    zonesHa: number[];
+  } | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const selected = sites.find((s) => s.id === siteId) ?? sites[0];
@@ -1236,9 +1252,9 @@ export function ChangeCompare() {
   const analyse = () => {
     if (!selected) return;
     setBusy(true);
-    setChangedPct(null);
+    setMesure(null);
     setShowDiff(false);
-    fetchChangePair({ data: { lat: selected.lat, lon: selected.lon, radiusKm: selected.radiusKm } })
+    fetchChangePair({ data: { lat: selected.lat, lon: selected.lon, radiusKm: selected.radiusKm, ecart } })
       .then(setPair)
       .catch((e: unknown) =>
         setPair({ ok: false, configured: true, reason: e instanceof Error ? e.message : "échec" }),
@@ -1251,21 +1267,35 @@ export function ChangeCompare() {
     let alive = true;
     const run = async () => {
       try {
-        const [before, after] = await Promise.all([loadImage(pair.before.dataUrl), loadImage(pair.after.dataUrl)]);
-        if (!alive) return;
         const px = pair.px;
         const off = document.createElement("canvas");
         off.width = px;
         off.height = px;
         const octx = off.getContext("2d", { willReadFrequently: true });
         if (!octx) return;
-        octx.drawImage(before, 0, 0, px, px);
-        const b = octx.getImageData(0, 0, px, px);
-        octx.clearRect(0, 0, px, px);
-        octx.drawImage(after, 0, 0, px, px);
-        const a = octx.getImageData(0, 0, px, px);
-        const res = diffHeatmap(b.data, a.data, px, px, { threshold: 34 });
-        setChangedPct(Math.round(res.changedFrac * 1000) / 10);
+        const pixels = async (url: string) => {
+          const img = await loadImage(url);
+          octx.clearRect(0, 0, px, px);
+          octx.drawImage(img, 0, 0, px, px);
+          return octx.getImageData(0, 0, px, px).data;
+        };
+        const b = await pixels(pair.before.dataUrl);
+        const a = await pixels(pair.after.dataUrl);
+        const nb = pair.before.ndviUrl ? await pixels(pair.before.ndviUrl) : null;
+        const na = pair.after.ndviUrl ? await pixels(pair.after.ndviUrl) : null;
+        if (!alive) return;
+        // Avec le NDVI des deux passages : le sol nu (orange) séparé de la végétation (vert pâle).
+        const classe = nb && na ? classerChangement(b, a, nb, na, px, px, { threshold: 34 }) : null;
+        const res = classe ?? diffHeatmap(b, a, px, px, { threshold: 34 });
+        const pct = (x: number) => Math.round(x * 1000) / 10;
+        setMesure({
+          brut: pct(res.changedFrac),
+          sol: classe ? pct(classe.solFrac) : null,
+          veg: classe ? pct(classe.vegFrac) : null,
+          zonesHa: classe
+            ? classe.zonesSol.slice(0, 3).map((z) => Math.round(hectares(z.area, pair.mpp) * 10) / 10)
+            : [],
+        });
         const canvas = canvasRef.current;
         if (canvas) {
           canvas.width = px;
@@ -1278,7 +1308,7 @@ export function ChangeCompare() {
           }
         }
       } catch {
-        if (alive) setChangedPct(null);
+        if (alive) setMesure(null);
       }
     };
     void run();
@@ -1300,8 +1330,9 @@ export function ChangeCompare() {
           </div>
           <p className="text-sm text-muted-foreground">
             Pas de direct : un satellite ne repasse que tous les quelques jours. On compare donc deux{" "}
-            <strong>passages datés</strong> du même cadre. Le poste lit des images Sentinel-2 publiques
-            (Copernicus ; sans clé, par Microsoft Planetary Computer) — il ne commande aucun satellite.
+            <strong>passages datés</strong> du même cadre, avec leur NDVI (proche infrarouge) qui sépare
+            le sol nu de la végétation. Images Sentinel-2 publiques (Microsoft Planetary Computer ; la
+            clé Copernicus sert de repli) — le poste ne commande aucun satellite.
             On lit une <strong>piste neuve, un bâtiment,
             un engin apparu</strong> ; jamais une voiture isolée ni une identité (c'est une différence
             d'image, pas une reconnaissance d'objet).
@@ -1320,6 +1351,18 @@ export function ChangeCompare() {
                     {s.label}
                   </option>
                 ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+              Écart
+              <select
+                data-change="ecart"
+                value={ecart}
+                onChange={(e) => setEcart(e.target.value === "45j" ? "45j" : "suivant")}
+                className="rounded-sm border border-border bg-bg px-2 py-1.5 text-sm text-fg"
+              >
+                <option value="suivant">Passage précédent (comme la surveillance)</option>
+                <option value="45j">Il y a ~45 jours (la saison s'y mêle)</option>
               </select>
             </label>
             <Button data-change="run" size="sm" variant="outline" disabled={busy} onClick={analyse}>
@@ -1427,10 +1470,21 @@ export function ChangeCompare() {
               >
                 {showDiff ? "Masquer le changement" : "Afficher le changement"}
               </Button>
-              {changedPct != null ? (
-                <span className="text-xs text-muted-foreground">
-                  Changement estimé : <strong className="text-fg">{changedPct}%</strong> du cadre
-                  (différence d'image, à confirmer à l'œil)
+              {mesure ? (
+                <span data-change="mesure" className="text-xs text-muted-foreground">
+                  Changement : <strong className="text-fg">{pourcent(mesure.brut)}</strong> du cadre
+                  {mesure.sol != null ? (
+                    <>
+                      {" "}— sur sol nu (orange) <strong className="text-fg">{pourcent(mesure.sol)}</strong>
+                      {mesure.zonesHa.length
+                        ? `, plus grandes zones ${mesure.zonesHa.map((h) => `${h.toLocaleString("fr-FR")}\u00a0ha`).join(", ")}`
+                        : ""}
+                      {" "};{" "}végétation qui sèche ou reverdit (vert pâle) {pourcent(mesure.veg ?? 0)}
+                    </>
+                  ) : (
+                    " (sans NDVI : végétation et sol mêlés)"
+                  )}
+                  . Différence d'image, à confirmer à l'œil.
                 </span>
               ) : null}
             </div>

@@ -150,16 +150,45 @@ export function fenetresPaire(maintenant: number): {
 
 const isoS = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 
-/** La recherche des scènes qui touchent le cadre dans une fenêtre, les moins nuageuses d'abord. */
+/**
+ * L'écart entre les deux passages comparés. « suivant » : le dernier passage clair et le précédent,
+ * à quelques jours ; la saison n'a presque pas bougé, une fosse neuve si (c'est ce que suit la
+ * surveillance). « 45j » : le récent contre une fenêtre finissant 45 jours avant, pour l'analyste ;
+ * la saison s'y mêle (mesuré à Komé : 19 % de « changement » de fin octobre à mi-décembre).
+ */
+export type Ecart = "suivant" | "45j";
+/** Un passage du suivi a au plus 10 % de nuages : on compare deux images claires. */
+export const NUAGES_SUIVI = 10;
+/** Le passage précédent : au moins 4 jours avant le récent, au plus 30 jours. */
+export const ECART_MIN_JOURS = 4;
+export const RECUL_MAX_JOURS = 30;
+
+/** La fenêtre où chercher le passage précédent d'un passage pris à `prise`. */
+export function fenetrePrecedente(prise: string): [number, number] {
+  const t = Date.parse(prise);
+  return [t - RECUL_MAX_JOURS * JOUR_MS, t - ECART_MIN_JOURS * JOUR_MS];
+}
+
+/**
+ * La recherche des scènes qui touchent le cadre dans une fenêtre : les moins nuageuses d'abord, ou
+ * les plus récentes d'abord (« date »), à `nuagesMax` % de nuages au plus si on le donne.
+ */
 export function corpsPassages(
   coins: [number, number][],
   [debut, fin]: [number, number],
+  tri: "nuages" | "date" = "nuages",
+  nuagesMax?: number,
 ): Record<string, unknown> {
   return {
     collections: ["sentinel-2-l2a"],
     intersects: { type: "Polygon", coordinates: [[...coins, coins[0]]] },
     datetime: `${isoS(debut)}/${isoS(fin)}`,
-    sortby: [{ field: "eo:cloud_cover", direction: "asc" }],
+    ...(nuagesMax == null ? {} : { query: { "eo:cloud_cover": { lte: nuagesMax } } }),
+    sortby: [
+      tri === "date"
+        ? { field: "datetime", direction: "desc" }
+        : { field: "eo:cloud_cover", direction: "asc" },
+    ],
     limit: 20,
     fields: {
       include: [
@@ -213,8 +242,32 @@ export type Passage = Scene & { id: string; couvreTout: boolean };
  * moins nuageuse, puis la plus récente. null s'il n'y a aucune scène lisible.
  */
 export function meilleurPassage(reponse: unknown, coins: [number, number][]): Passage | null {
+  const passages = passagesDe(reponse, coins);
+  passages.sort(
+    (a, b) =>
+      Number(b.couvreTout) - Number(a.couvreTout) ||
+      (a.nuages ?? 100) - (b.nuages ?? 100) ||
+      Date.parse(b.prise) - Date.parse(a.prise),
+  );
+  return passages[0] ?? null;
+}
+
+/**
+ * Le passage le plus récent qui couvre TOUT le cadre ; null s'il n'y en a pas. Pour le suivi, un
+ * cadre couvert à moitié ne se compare pas : la moitié sans image ne dirait rien.
+ */
+export function passageRecent(reponse: unknown, coins: [number, number][]): Passage | null {
+  return (
+    passagesDe(reponse, coins)
+      .filter((p) => p.couvreTout)
+      .sort((a, b) => Date.parse(b.prise) - Date.parse(a.prise))[0] ?? null
+  );
+}
+
+/** Les passages lisibles d'une réponse STAC (identifiant et date), avec leur couverture du cadre. */
+function passagesDe(reponse: unknown, coins: [number, number][]): Passage[] {
   const features = (reponse as { features?: unknown } | null)?.features;
-  if (!Array.isArray(features)) return null;
+  if (!Array.isArray(features)) return [];
   const passages: Passage[] = [];
   for (const f of features as {
     id?: unknown;
@@ -225,13 +278,7 @@ export function meilleurPassage(reponse: unknown, coins: [number, number][]): Pa
     if (!scene || typeof f.id !== "string" || !f.id) continue;
     passages.push({ ...scene, id: f.id, couvreTout: coins.every((c) => contient(f.geometry, c)) });
   }
-  passages.sort(
-    (a, b) =>
-      Number(b.couvreTout) - Number(a.couvreTout) ||
-      (a.nuages ?? 100) - (b.nuages ?? 100) ||
-      Date.parse(b.prise) - Date.parse(a.prise),
-  );
-  return passages[0] ?? null;
+  return passages;
 }
 
 /** L'image PNG d'un passage sur le cadre, en vraies couleurs, transparente hors de la scène. */
@@ -240,6 +287,20 @@ export function urlPassage(id: string, bbox: Cadre["bbox"], api = PC_API): strin
     `${api}/data/v1/item/bbox/${bbox.join(",")}/${PX_PAIRE}x${PX_PAIRE}.png` +
     `?collection=sentinel-2-l2a&item=${encodeURIComponent(id)}` +
     "&assets=visual&asset_bidx=visual%7C1%2C2%2C3&coord_crs=epsg%3A3857&dst_crs=epsg%3A3857&nodata=0"
+  );
+}
+
+/**
+ * Le NDVI d'un passage sur le cadre : (B08 − B04) / (B08 + B04), rendu en gris de −1 (noir) à +1
+ * (blanc), transparent hors de la scène. Il sépare la végétation du sol nu (change-diff.ts).
+ */
+export function urlNdvi(id: string, bbox: Cadre["bbox"], api = PC_API): string {
+  return (
+    `${api}/data/v1/item/bbox/${bbox.join(",")}/${PX_PAIRE}x${PX_PAIRE}.png` +
+    `?collection=sentinel-2-l2a&item=${encodeURIComponent(id)}` +
+    "&assets=B08&assets=B04&asset_as_band=true" +
+    `&expression=${encodeURIComponent("(B08-B04)/(B08+B04)")}` +
+    "&rescale=-1,1&coord_crs=epsg%3A3857&dst_crs=epsg%3A3857&nodata=0"
   );
 }
 

@@ -178,7 +178,7 @@ type VigilairState = {
   navAlarm: boolean;
   /** Surveillance changement auto : compare seul les passages Sentinel-2 des sites et alerte. */
   changeWatch: boolean;
-  /** Seuil (% du cadre changé) au-delà duquel la surveillance changement sonne. */
+  /** Seuil, en hectares : la plus grande zone de sol nu changé qui fait sonner la surveillance. */
   changeThreshold: number;
   /** Veille mouvement sur l'imagerie de NOS drones : compare deux trames et alerte un mouvement. */
   droneWatch: boolean;
@@ -508,7 +508,9 @@ export const useVigilair = create<VigilairState>()((set, get) => ({
   navRoute: null,
   navAlarm: true,
   changeWatch: false,
-  changeThreshold: 8,
+  // Hectares de sol nu changé (plus grande zone) entre deux passages clairs. Mesuré à Komé en saison
+  // sèche (5 → 15 décembre 2026) : 11,25 ha de champs et de sol qui sèche ; 20 ha restent au-dessus.
+  changeThreshold: 20,
   droneWatch: false,
   droneThreshold: 6,
   droneCadence: 15,

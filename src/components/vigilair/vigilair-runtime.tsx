@@ -7,7 +7,7 @@ import { IdleLock } from "@/components/vigilair/idle-lock";
 import { ChefSealHost } from "@/components/vigilair/chef-seal";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
-import { allBlobs, blobStats, diffHeatmap, foregroundDiff, frameHeading, isGlobalChange, mergeNearbyBlobs, presenceHint } from "@/lib/vigilair/change-diff";
+import { allBlobs, blobStats, classerChangement, diffHeatmap, foregroundDiff, frameHeading, hectares, isGlobalChange, mergeNearbyBlobs, presenceHint } from "@/lib/vigilair/change-diff";
 import { createRing, medianBackground, pushLuma, type FrameRing } from "@/lib/vigilair/motion-bg";
 import {
   blendSignature,
@@ -624,30 +624,52 @@ function SensorWatch() {
   return null;
 }
 
-/** Scanne un site : % du cadre qui a changé entre deux passages Sentinel-2. null si pas de paire. */
-async function scanSiteChange(lat: number, lon: number, radiusKm: number): Promise<number | null> {
-  const pair = await fetchChangePair({ data: { lat, lon, radiusKm } });
+/**
+ * Scanne un site : la plus grande zone de SOL NU qui a changé entre le dernier passage Sentinel-2
+ * clair et le précédent, en hectares, et les deux dates. Le NDVI écarte la végétation qui sèche ou
+ * reverdit ; sans NDVI (repli sur les composites Copernicus), toute zone changée compte. null si
+ * pas de paire.
+ */
+async function scanSiteChange(
+  lat: number,
+  lon: number,
+  radiusKm: number,
+): Promise<{ ha: number; avant: string; apres: string } | null> {
+  const pair = await fetchChangePair({ data: { lat, lon, radiusKm, ecart: "suivant" } });
   if (!pair.ok) return null;
-  const [before, after] = await Promise.all([chargerImage(pair.before.dataUrl), chargerImage(pair.after.dataUrl)]);
   const px = pair.px;
   const off = document.createElement("canvas");
   off.width = px;
   off.height = px;
   const ctx = off.getContext("2d", { willReadFrequently: true });
   if (!ctx) return null;
-  ctx.drawImage(before, 0, 0, px, px);
-  const b = ctx.getImageData(0, 0, px, px);
-  ctx.clearRect(0, 0, px, px);
-  ctx.drawImage(after, 0, 0, px, px);
-  const a = ctx.getImageData(0, 0, px, px);
-  const res = diffHeatmap(b.data, a.data, px, px, { threshold: 34 });
-  return Math.round(res.changedFrac * 1000) / 10;
+  const pixels = async (url: string) => {
+    const img = await chargerImage(url);
+    ctx.clearRect(0, 0, px, px);
+    ctx.drawImage(img, 0, 0, px, px);
+    return ctx.getImageData(0, 0, px, px).data;
+  };
+  const b = await pixels(pair.before.dataUrl);
+  const a = await pixels(pair.after.dataUrl);
+  const nb = pair.before.ndviUrl ? await pixels(pair.before.ndviUrl) : null;
+  const na = pair.after.ndviUrl ? await pixels(pair.after.ndviUrl) : null;
+  const zones =
+    nb && na
+      ? classerChangement(b, a, nb, na, px, px, { threshold: 34 }).zonesSol
+      : allBlobs(diffHeatmap(b, a, px, px, { threshold: 34, mask: true }).mask!, px, px, 4).sort(
+          (x, y) => y.area - x.area,
+        );
+  return {
+    ha: Math.round(hectares(zones[0]?.area ?? 0, pair.mpp) * 10) / 10,
+    avant: pair.before.from,
+    apres: pair.after.from,
+  };
 }
 
 /**
  * Surveillance CHANGEMENT auto : passe en revue les sites (miniers + ajoutés), un par tick, compare
- * seul les deux passages Sentinel-2 et SONNE si la zone a bougé au-delà du seuil. Détection de
- * CHANGEMENT, pas d'objet ni d'identité. Sans clé Copernicus : deux scènes publiques datées.
+ * seul le dernier passage Sentinel-2 clair au précédent et SONNE si une zone de sol nu de plus de
+ * `seuil` hectares a changé. Détection de CHANGEMENT, pas d'objet ni d'identité.
  */
 function ChangeWatch() {
   const on = useVigilair((s) => s.changeWatch);
@@ -669,24 +691,26 @@ function ChangeWatch() {
       if (dead) return;
       const site = sites[idx.current % sites.length]!;
       idx.current++;
-      let pct: number | null = null;
+      let vu: Awaited<ReturnType<typeof scanSiteChange>> = null;
       try {
-        pct = await scanSiteChange(site.lat, site.lon, site.radiusKm);
+        vu = await scanSiteChange(site.lat, site.lon, site.radiusKm);
       } catch {
-        pct = null;
+        vu = null;
       }
-      if (dead || pct == null) return;
-      if (pct >= threshold) {
-        const last = lastAlert.current.get(site.id) ?? 0;
-        if (Date.now() - last > 6 * 3600 * 1000) {
-          lastAlert.current.set(site.id, Date.now());
+      if (dead || vu == null) return;
+      if (vu.ha >= threshold) {
+        // Une alerte par site et par paire de passages : la même paire revient à chaque tour tant
+        // qu'aucun nouveau passage clair n'est arrivé (tous les 2 à 5 jours) ; elle ne resonne pas.
+        const cle = `${site.id}:${vu.avant}:${vu.apres}`;
+        if (!lastAlert.current.has(cle)) {
+          lastAlert.current.set(cle, Date.now());
           pushAlert({
             id: `site-change-${site.id}-${Date.now()}`,
             trackId: "",
             at: Date.now(),
             level: "elevee",
             title: "Changement détecté au site",
-            body: `${site.name} · ${pct}% du cadre a changé (Sentinel-2) · ouvrir le comparateur avant/après`,
+            body: `${site.name} · ${vu.ha.toLocaleString("fr-FR")} ha de sol nu ont changé entre les passages du ${vu.avant} et du ${vu.apres} (Sentinel-2) · ouvrir le comparateur avant/après`,
             acked: false,
             lat: site.lat,
             lon: site.lon,
