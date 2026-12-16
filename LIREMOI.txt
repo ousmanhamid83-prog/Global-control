@@ -829,6 +829,11 @@ Revue complète du 16 décembre 2026 : réglages sans effet, textes faux, trous 
   nu ont changé entre les passages du 2026-12-05 et du 2026-12-15 ». Une alerte par site et par
   paire de passages : la même paire ne resonne plus toutes les 6 h. Un défrichage tombe dans la
   végétation le jour où il a lieu ; le passage suivant, la fosse qui s'agrandit sur le sol nu sonne.
+- IMAGE DE L'HEURE À 500 M (Meteosat MTG, canal HRFI VIS 0,6 µm, publié par EUMETSAT) : comparée le
+  16 décembre 2026 sur la même tuile de N'Djamena (zoom 9) à 12 h 00 UTC. Plus fine que GeoColour
+  (1 km, en blocs), mais en gris et terne ; VIIRS NOAA-20 (375 m, couleur, passage du jour) reste la
+  plus nette. Décision : VIIRS d'abord aux zooms 8 et 9, GeoColour en repli, inchangés ; la
+  fraîcheur vient de « Photo ≤ 60 min » (IR de l'heure, jour et nuit).
 - CODE MORT retiré : l'état « hebdomadaire activé » de l'intendant, jamais lu ; l'heure de l'image
   visible, de Sentinel-2 et du relief dans les métadonnées d'imagerie, plus lues depuis que les
   tuiles disent leur date ; le crédit « clé Copernicus à configurer » de la couche Sentinel-2 ; une
