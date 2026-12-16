@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { lireZone, planMosaique, tuilesDeZone, xDeLon, yDeLat } from "./imagerie-plan.mjs";
+import {
+  API_PUBLIQUE,
+  corpsMosaiquePublique,
+  lireZone,
+  planMosaique,
+  tuilesDeZone,
+  urlTuilePublique,
+  xDeLon,
+  yDeLat,
+  ZOOM_MIN_PUBLIC,
+} from "./imagerie-plan.mjs";
 
 test("zone : S,N,O,E en degrés décimaux, négatifs compris", () => {
   assert.deepEqual(lireZone("11.6,12.7,14.5,15.6"), { s: 11.6, n: 12.7, o: 14.5, e: 15.6 });
@@ -68,4 +78,22 @@ test("plan : les bords du monde ne débordent pas de la grille", () => {
   const t = planMosaique([lireZone("-85,85,-180,180")], 2, 2);
   assert.equal(t.length, 16);
   assert.ok(t.every((u) => u.x >= 0 && u.x < 4 && u.y >= 0 && u.y < 4));
+});
+
+test("sans compte : la mosaïque publique à enregistrer, et l'adresse de ses tuiles", () => {
+  const au = new Date("2026-12-16T12:00:00Z");
+  const du = new Date("2025-12-16T00:00:00Z");
+  assert.deepEqual(corpsMosaiquePublique(du, au, 20), {
+    collections: ["sentinel-2-l2a"],
+    datetime: "2025-12-16T00:00:00.000Z/2026-12-16T12:00:00.000Z",
+    "filter-lang": "cql2-json",
+    filter: { op: "<=", args: [{ property: "eo:cloud_cover" }, 20] },
+    sortby: [{ field: "eo:cloud_cover", direction: "asc" }],
+  });
+  assert.equal(
+    urlTuilePublique(API_PUBLIQUE, "pc1.a/b", { z: 12, x: 2219, y: 1908 }),
+    "https://planetarycomputer.microsoft.com/api/data/v1/mosaic/pc1.a%2Fb/tiles/WebMercatorQuad/12/2219/1908@1x" +
+      "?collection=sentinel-2-l2a&assets=visual&asset_bidx=visual%7C1%2C2%2C3&nodata=0&format=jpg",
+  );
+  assert.equal(ZOOM_MIN_PUBLIC, 9);
 });

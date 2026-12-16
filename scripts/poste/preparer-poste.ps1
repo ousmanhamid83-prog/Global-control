@@ -11,9 +11,12 @@ serveur lit seul au démarrage (src/lib/config-poste.ts).
   -Zone S,N,O,E   relief sur cette zone, en degrés entiers ; PLUSIEURS zones (sur n'importe quels
                   continents) en les séparant par une virgule entre guillemets (défaut : le Tchad,
                   7,23,13,23 — 187 tuiles, 862 Mo). Ex. : -Zone "7,23,13,23","42,48,1,8"
-  -Imagerie       mosaïque Sentinel-2 HORS LIGNE (zooms 8 à 12), avec le compte Copernicus gratuit
-                  de l'opérateur : AFRICONTROL_SENTINEL_ID et _SECRET dans poste.env. Une tuile =
-                  une requête sur le quota mensuel du compte.
+  -Imagerie       mosaïque Sentinel-2 HORS LIGNE. Sans compte : les scènes publiques de Planetary
+                  Computer, zooms 9 à 12. Avec le compte Copernicus gratuit de l'opérateur
+                  (facultatif : client OAuth créé sur
+                  https://shapps.dataspace.copernicus.eu/dashboard/#/account/settings, puis
+                  AFRICONTROL_SENTINEL_ID et _SECRET dans poste.env), zooms 8 à 12, une tuile = une
+                  requête sur le quota mensuel du compte.
   -ZoneImagerie S,N,O,E   zone de la mosaïque, en degrés décimaux (implique -Imagerie) ; PLUSIEURS
                   zones entre guillemets, séparées par une virgule (défaut : le poste, FTTJ ± 0,55°
                   — 274 tuiles). Ex. : -ZoneImagerie "11.6,12.7,14.5,15.6","13.2,13.9,20.5,21.2"
@@ -349,7 +352,7 @@ if (-not $SansRelief) {
 }
 
 if ($Imagerie -or $ZoneImagerie.Count -gt 0) {
-  Etape "Imagerie hors ligne (mosaïque Sentinel-2, compte Copernicus de l'opérateur)"
+  Etape "Imagerie hors ligne (mosaïque Sentinel-2, avec ou sans compte Copernicus)"
   # Le script de mosaïque fait tout (plan, garde-fous, reprise) : il lit poste.env ici même.
   $argsImagerie = @()
   # Mal formées (pas un multiple de quatre nombres), les zones passent telles quelles : le script
@@ -370,14 +373,6 @@ if ($Imagerie -or $ZoneImagerie.Count -gt 0) {
     Rate "imagerie : des tuiles n'ont pas pu être obtenues — relancer le script pour les reprendre"
   } else {
     Rate "imagerie : arrêtée (raison ci-dessus)"
-  }
-  $reglee = $env:AFRICONTROL_SENTINEL_ID -or
-    ((Test-Path $PosteEnv) -and (Select-String -Quiet -Path $PosteEnv -Pattern '^AFRICONTROL_SENTINEL_ID='))
-  if (-not $reglee) {
-    $AFaire.Add("Imagerie hors ligne : créer un client OAuth sur le compte Copernicus (gratuit) :")
-    $AFaire.Add("  https://shapps.dataspace.copernicus.eu/dashboard/#/account/settings → User Settings → OAuth clients → Create ;")
-    $AFaire.Add("  l'écrire dans poste.env : AFRICONTROL_SENTINEL_ID=… et AFRICONTROL_SENTINEL_SECRET=…")
-    $AFaire.Add("  (le même compte sert à l'imagerie fraîche de la console), puis relancer avec -Imagerie.")
   }
 }
 

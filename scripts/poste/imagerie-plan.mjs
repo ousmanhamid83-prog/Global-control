@@ -1,5 +1,45 @@
 // Plan de la mosaïque hors ligne : les tuiles z/x/y qui couvrent les zones demandées, sans doublon,
-// et ce qu'elles coûtent sur le compte Copernicus. Aucun réseau ici : de la géométrie de tuiles.
+// ce qu'elles coûtent sur le compte Copernicus, et ce qu'il faut demander au service public sans
+// compte. Aucun réseau ici : de la géométrie de tuiles et des adresses.
+
+/** L'API publique de Microsoft Planetary Computer : les scènes Sentinel-2 L2A, sans compte. */
+export const API_PUBLIQUE = "https://planetarycomputer.microsoft.com/api";
+
+/**
+ * Le zoom le plus large qu'elle sert : mesuré le 16 décembre 2026, le zoom 8 est refusé (« Zoom
+ * level 8 is below the minimum zoom level 9 configured for collection sentinel-2-l2a »).
+ */
+export const ZOOM_MIN_PUBLIC = 9;
+
+/**
+ * La mosaïque à enregistrer sans compte : les scènes Sentinel-2 L2A de la fenêtre, à `nuages` %
+ * au plus, la moins nuageuse dessus — ce que fait le composite « moins nuageux » de Copernicus.
+ * @param {Date} du
+ * @param {Date} au
+ * @param {number} nuages
+ */
+export function corpsMosaiquePublique(du, au, nuages) {
+  return {
+    collections: ["sentinel-2-l2a"],
+    datetime: `${du.toISOString()}/${au.toISOString()}`,
+    "filter-lang": "cql2-json",
+    filter: { op: "<=", args: [{ property: "eo:cloud_cover" }, nuages] },
+    sortby: [{ field: "eo:cloud_cover", direction: "asc" }],
+  };
+}
+
+/**
+ * L'adresse d'une tuile de cette mosaïque : 256 px, vraies couleurs, JPEG, noir hors des scènes.
+ * @param {string} api
+ * @param {string} id
+ * @param {{ z: number, x: number, y: number }} t
+ */
+export function urlTuilePublique(api, id, t) {
+  return (
+    `${api}/data/v1/mosaic/${encodeURIComponent(id)}/tiles/WebMercatorQuad/${t.z}/${t.x}/${t.y}@1x` +
+    "?collection=sentinel-2-l2a&assets=visual&asset_bidx=visual%7C1%2C2%2C3&nodata=0&format=jpg"
+  );
+}
 
 /** Une requête de 256 × 256 px sur trois bandes : (256 × 256) / (512 × 512) unité de traitement. */
 export const UNITES_PAR_TUILE = 0.25;

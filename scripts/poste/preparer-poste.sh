@@ -11,9 +11,12 @@
 #   --zone S,N,O,E   relief sur cette zone, en degrés entiers ; RÉPÉTABLE pour couvrir plusieurs
 #                    théâtres sur n'importe quels continents (défaut : le Tchad, 7,23,13,23 —
 #                    187 tuiles, 862 Mo). Ex. : --zone 7,23,13,23 --zone 42,48,1,8
-#   --imagerie       mosaïque Sentinel-2 HORS LIGNE (zooms 8 à 12), avec le compte Copernicus
-#                    gratuit de l'opérateur : AFRICONTROL_SENTINEL_ID et _SECRET dans poste.env.
-#                    Une tuile = une requête sur le quota mensuel du compte.
+#   --imagerie       mosaïque Sentinel-2 HORS LIGNE. Sans compte : les scènes publiques de
+#                    Planetary Computer, zooms 9 à 12. Avec le compte Copernicus gratuit de
+#                    l'opérateur (facultatif : client OAuth créé sur
+#                    https://shapps.dataspace.copernicus.eu/dashboard/#/account/settings, puis
+#                    AFRICONTROL_SENTINEL_ID et _SECRET dans poste.env), zooms 8 à 12, une tuile =
+#                    une requête sur le quota mensuel du compte.
 #   --zone-imagerie S,N,O,E   zone de la mosaïque, en degrés décimaux (implique --imagerie) ;
 #                    RÉPÉTABLE (défaut : le poste, FTTJ ± 0,55° — 274 tuiles).
 #                    Ex. : --zone-imagerie 11.6,12.7,14.5,15.6 --zone-imagerie 13.2,13.9,20.5,21.2
@@ -297,7 +300,7 @@ if [ "$RELIEF" = 1 ]; then
 fi
 
 if [ "$IMAGERIE" = 1 ]; then
-  etape "Imagerie hors ligne (mosaïque Sentinel-2, compte Copernicus de l'opérateur)"
+  etape "Imagerie hors ligne (mosaïque Sentinel-2, avec ou sans compte Copernicus)"
   # Le script de mosaïque fait tout (plan, garde-fous, reprise) : il lit poste.env ici même.
   args=()
   for zone in ${ZONES_IMAGERIE[@]+"${ZONES_IMAGERIE[@]}"}; do args+=(--zone "$zone"); done
@@ -309,14 +312,6 @@ if [ "$IMAGERIE" = 1 ]; then
     rate "imagerie : des tuiles n'ont pas pu être obtenues — relancer le script pour les reprendre"
   else
     rate "imagerie : arrêtée (raison ci-dessus)"
-  fi
-  if [ -z "${AFRICONTROL_SENTINEL_ID:-}" ] && ! grep -qs '^AFRICONTROL_SENTINEL_ID=' "$POSTE_ENV"; then
-    A_FAIRE+=(
-      "Imagerie hors ligne : créer un client OAuth sur le compte Copernicus (gratuit) :"
-      "  https://shapps.dataspace.copernicus.eu/dashboard/#/account/settings → User Settings → OAuth clients → Create ;"
-      "  l'écrire dans poste.env : AFRICONTROL_SENTINEL_ID=… et AFRICONTROL_SENTINEL_SECRET=…"
-      "  (le même compte sert à l'imagerie fraîche de la console), puis relancer avec --imagerie."
-    )
   fi
 fi
 

@@ -1,23 +1,27 @@
 #!/usr/bin/env node
-// Construit la mosaïque Sentinel-2 HORS LIGNE du poste, pour les zones choisies, avec le compte
-// Copernicus de l'opérateur — le même que la console (AFRICONTROL_SENTINEL_ID / _SECRET, dans
-// l'environnement ou dans poste.env). À lancer en ligne ; ensuite la console affiche ces tuiles sans
-// réseau, sur n'importe quelle zone (voir src/lib/vigilair/mosaique-locale.server.ts).
+// Construit la mosaïque Sentinel-2 HORS LIGNE du poste, pour les zones choisies. SANS COMPTE : les
+// scènes publiques de Microsoft Planetary Computer, la moins nuageuse de la fenêtre dessus, à
+// partir du zoom 9 (le service ne sert pas plus large). AVEC le compte Copernicus de l'opérateur
+// (AFRICONTROL_SENTINEL_ID / _SECRET, dans l'environnement ou dans poste.env), son composite « moins
+// nuageux », dès le zoom 8. À lancer en ligne ; ensuite la console affiche ces tuiles sans réseau,
+// sur n'importe quelle zone (voir src/lib/vigilair/mosaique-locale.server.ts).
 //
 //   node scripts/poste/imagerie-poste.mjs                    zone du poste (FTTJ ± 0,55°), z8 à z12
 //   node scripts/poste/imagerie-poste.mjs --zone 11.6,12.7,14.5,15.6 --zone 13.2,13.9,20.5,21.2
 //
 //   --zone S,N,O,E   zone en degrés décimaux ; RÉPÉTABLE (plusieurs sites, n'importe quels continents)
-//   --zmin N         zoom le plus large (défaut 8)
+//   --zmin N         zoom le plus large (défaut 8 ; 9 sans compte)
 //   --zmax N         zoom le plus fin (défaut 12 ; 13 et 14 approchent les 10 m natifs, mais coûtent
 //                    4 et 16 fois plus de requêtes)
-//   --mois N         fenêtre du composite « moins nuageux », en mois (défaut 12)
+//   --mois N         fenêtre de la mosaïque « moins nuageuse », en mois (défaut 12)
 //   --nuages P       couverture nuageuse maximale d'une scène, en % (défaut 20)
 //   --essai          compter seulement (tuiles, requêtes, unités) : rien n'est demandé
 //   --oui            passer le garde-fou des gros lots
 //
-// Une tuile = une requête au compte Copernicus. Le compte gratuit a un quota mensuel (de l'ordre de
-// 10 000 requêtes selon le forum Copernicus : le tableau de bord du compte fait foi). À lancer
+// Avec le compte, une tuile = une requête au compte Copernicus, dont le quota gratuit est mensuel (de
+// l'ordre de 10 000 requêtes selon le forum Copernicus : le tableau de bord du compte fait foi).
+// Sans compte, le service public n'a pas de quota publié : au-delà de 10 000 tuiles, --oui aussi.
+// AFRICONTROL_SENTINEL_PUBLIC change l'adresse du service public (un miroir). À lancer
 // depuis le dossier AfriControl, comme le serveur : poste.env y est lu, et les tuiles vont dans
 // AFRICONTROL_IMAGERIE_TUILES, sinon public/sentinel — là où le serveur les cherche. Relancer
 // reprend : une tuile déjà là n'est pas redemandée. Réception seule : le poste lit des images
@@ -26,7 +30,15 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CDSE_JETON, CDSE_PROCESS, corpsProcess, tuile3857 } from "../sentinel-rendu.mjs";
-import { lireZone, planMosaique, UNITES_PAR_TUILE } from "./imagerie-plan.mjs";
+import {
+  API_PUBLIQUE,
+  corpsMosaiquePublique,
+  lireZone,
+  planMosaique,
+  UNITES_PAR_TUILE,
+  urlTuilePublique,
+  ZOOM_MIN_PUBLIC,
+} from "./imagerie-plan.mjs";
 
 const ZONE_POSTE = "11.6,12.7,14.5,15.6";
 // Mesuré : un JPEG 256 px uni (zone sans donnée, rendue noire) pèse ~1,1 Ko ; la plus petite vraie
@@ -35,6 +47,7 @@ const ZONE_POSTE = "11.6,12.7,14.5,15.6";
 const VIDE = 2500;
 const GROS_LOT = 2000;
 const QUOTA_GRATUIT = 10000;
+const UA = "AfriControl/1";
 
 class Arret extends Error {}
 
@@ -110,6 +123,30 @@ async function principal() {
   }
   const o = options(argv);
   const r = reglages();
+  const id = r.AFRICONTROL_SENTINEL_ID;
+  const secret = r.AFRICONTROL_SENTINEL_SECRET;
+  const avecCompte = Boolean(id && secret);
+  if (avecCompte) {
+    console.log(`  source : compte Copernicus, composite « moins nuageux » sur ${o.mois} mois`);
+  } else {
+    console.log(
+      `  source : sans compte, Microsoft Planetary Computer, la scène la moins nuageuse des ` +
+        `${o.mois} derniers mois dessus`,
+    );
+    if (o.zmax < ZOOM_MIN_PUBLIC) {
+      throw new Arret(
+        `sans compte, le service public ne sert Sentinel-2 qu'à partir du zoom ${ZOOM_MIN_PUBLIC} : ` +
+          `--zmax ${ZOOM_MIN_PUBLIC} au moins, ou le compte Copernicus`,
+      );
+    }
+    if (o.zmin < ZOOM_MIN_PUBLIC) {
+      console.log(
+        `  zoom ${o.zmin}${o.zmin < ZOOM_MIN_PUBLIC - 1 ? ` à ${ZOOM_MIN_PUBLIC - 1}` : ""} : pas ` +
+          `servi sans compte (le pack livré AfriControl-2-tuiles-z8.zip, ou le compte Copernicus)`,
+      );
+      o.zmin = ZOOM_MIN_PUBLIC;
+    }
+  }
   const dossier = r.AFRICONTROL_IMAGERIE_TUILES ?? join(process.cwd(), "public", "sentinel");
   const plan = planMosaique(o.zones, o.zmin, o.zmax);
   const fichier = (t) => join(dossier, String(t.z), String(t.x), `${t.y}.jpg`);
@@ -118,17 +155,23 @@ async function principal() {
   console.log(
     `  zooms ${o.zmin} à ${o.zmax} : ${plan.length} tuiles, dont ${plan.length - aFaire.length} déjà là`,
   );
+  // Les unités de traitement sont celles du compte Copernicus : sans compte, il n'y en a pas.
   console.log(
-    `  à demander : ${aFaire.length} tuiles = ${aFaire.length} requêtes, ` +
-      `${(aFaire.length * UNITES_PAR_TUILE).toFixed(1)} unités de traitement (estimation)`,
+    `  à demander : ${aFaire.length} tuiles = ${aFaire.length} requêtes` +
+      (avecCompte
+        ? `, ${(aFaire.length * UNITES_PAR_TUILE).toFixed(1)} unités de traitement (estimation)`
+        : ""),
   );
   console.log(`  dossier : ${dossier}`);
   if (o.essai || aFaire.length === 0) return 0;
 
   if (aFaire.length > QUOTA_GRATUIT && !o.oui) {
     throw new Arret(
-      `${aFaire.length} requêtes : plus que le quota mensuel d'un compte gratuit (de l'ordre de ` +
-        `${QUOTA_GRATUIT}). Réduire les zones ou --zmax, ou --oui si le compte le permet.`,
+      avecCompte
+        ? `${aFaire.length} requêtes : plus que le quota mensuel d'un compte gratuit (de l'ordre de ` +
+            `${QUOTA_GRATUIT}). Réduire les zones ou --zmax, ou --oui si le compte le permet.`
+        : `${aFaire.length} tuiles : un très gros lot pour un service public sans compte (plus de ` +
+            `${QUOTA_GRATUIT}). Réduire les zones ou --zmax, ou --oui.`,
     );
   }
   if (aFaire.length > GROS_LOT && !o.oui) {
@@ -136,14 +179,6 @@ async function principal() {
       `  ATTENTION : ${aFaire.length} requêtes. Ctrl+C pour arrêter ; sinon ça continue dans 5 s…`,
     );
     await pause(5000);
-  }
-  const id = r.AFRICONTROL_SENTINEL_ID;
-  const secret = r.AFRICONTROL_SENTINEL_SECRET;
-  if (!id || !secret) {
-    throw new Arret(
-      "compte Copernicus non réglé : AFRICONTROL_SENTINEL_ID et AFRICONTROL_SENTINEL_SECRET " +
-        "(client OAuth créé dans le tableau de bord du compte), dans poste.env ou l'environnement",
-    );
   }
   const urlJeton = r.AFRICONTROL_SENTINEL_TOKEN ?? CDSE_JETON;
   const urlProcess = r.AFRICONTROL_SENTINEL_API ?? CDSE_PROCESS;
@@ -185,12 +220,40 @@ async function principal() {
     return enCours;
   };
 
-  /** Une tuile : écrite, vide (pas de donnée), ou en échec avec la raison. */
-  const prendre = async (t) => {
-    for (let essai = 1; ; essai++) {
-      let res;
-      try {
-        res = await fetch(urlProcess, {
+  // Sans compte : la mosaïque est enregistrée une fois auprès du service public.
+  const apiPublique = (r.AFRICONTROL_SENTINEL_PUBLIC ?? API_PUBLIQUE).replace(/\/+$/, "");
+  let idMosaique = null;
+  const enregistrer = async () => {
+    let res;
+    try {
+      res = await fetch(`${apiPublique}/data/v1/mosaic/register`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          "User-Agent": UA,
+        },
+        body: JSON.stringify(corpsMosaiquePublique(du, au, o.nuages)),
+        signal: AbortSignal.timeout(30_000),
+      });
+    } catch (e) {
+      throw new Arret(
+        `service public Sentinel-2 injoignable (${e.message}) : vérifier la connexion du poste`,
+      );
+    }
+    if (!res.ok) {
+      throw new Arret(`le service public Sentinel-2 refuse la mosaïque (HTTP ${res.status})`);
+    }
+    const j = await res.json().catch(() => null);
+    if (typeof j?.searchid !== "string" || !j.searchid) {
+      throw new Arret("le service public n'a pas rendu d'identifiant de mosaïque");
+    }
+    idMosaique = j.searchid;
+  };
+
+  const demander = async (t) =>
+    avecCompte
+      ? fetch(urlProcess, {
           method: "POST",
           headers: {
             Authorization: `Bearer ${await obtenirJeton()}`,
@@ -209,7 +272,18 @@ async function principal() {
             }),
           ),
           signal: AbortSignal.timeout(60_000),
+        })
+      : fetch(urlTuilePublique(apiPublique, idMosaique, t), {
+          headers: { Accept: "image/jpeg", "User-Agent": UA },
+          signal: AbortSignal.timeout(60_000),
         });
+
+  /** Une tuile : écrite, vide (pas de donnée), ou en échec avec la raison. */
+  const prendre = async (t) => {
+    for (let essai = 1; ; essai++) {
+      let res;
+      try {
+        res = await demander(t);
       } catch (e) {
         if (e instanceof Arret) throw e;
         if (essai >= 4) return { etat: "echec", raison: `réseau : ${e.message}` };
@@ -223,16 +297,20 @@ async function principal() {
         await pause(Number.isFinite(attente) && attente >= 0 ? attente * 1000 : 2000 * essai);
         continue;
       }
-      if (res.status === 401 && essai === 1) {
+      if (res.status === 401 && essai === 1 && avecCompte) {
         await obtenirJeton(true);
         continue;
       }
       if (res.status === 401 || res.status === 403) {
         throw new Arret(
-          `HTTP ${res.status} : le compte Copernicus refuse la requête (quota épuisé ou droits ` +
-            "insuffisants : voir le tableau de bord du compte)",
+          avecCompte
+            ? `HTTP ${res.status} : le compte Copernicus refuse la requête (quota épuisé ou droits ` +
+                "insuffisants : voir le tableau de bord du compte)"
+            : `HTTP ${res.status} : le service public Sentinel-2 refuse la requête`,
         );
       }
+      // Sans compte : pas de scène sur cette tuile (la mer, un trou de couverture).
+      if (res.status === 404 && !avecCompte) return { etat: "vide" };
       if (res.status >= 500 && essai < 4) {
         await pause(2000 * essai);
         continue;
@@ -254,14 +332,19 @@ async function principal() {
     }
   };
 
-  // Un premier jeton avant tout : identifiants refusés ou réseau coupé, on le dit tout de suite.
-  try {
-    await obtenirJeton();
-  } catch (e) {
-    if (e instanceof Arret) throw e;
-    throw new Arret(
-      `compte Copernicus injoignable (${e.message}) : vérifier la connexion du poste`,
-    );
+  // Avant tout : un premier jeton, ou la mosaïque publique enregistrée. Identifiants refusés ou
+  // réseau coupé, on le dit tout de suite.
+  if (avecCompte) {
+    try {
+      await obtenirJeton();
+    } catch (e) {
+      if (e instanceof Arret) throw e;
+      throw new Arret(
+        `compte Copernicus injoignable (${e.message}) : vérifier la connexion du poste`,
+      );
+    }
+  } else {
+    await enregistrer();
   }
   const debut = Date.now();
   const compte = { ecrite: 0, vide: 0, echec: 0, octets: 0 };

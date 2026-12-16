@@ -140,8 +140,9 @@ test("imagerie : les deux scripts confient tout au même script de mosaïque, zo
     assert.ok(texte.includes("node scripts/poste/imagerie-poste.mjs"), "même script de mosaïque");
     assert.ok(
       texte.includes("https://shapps.dataspace.copernicus.eu/dashboard/#/account/settings"),
-      "même marche à suivre pour le compte Copernicus",
+      "même marche à suivre pour le compte Copernicus, facultatif",
     );
+    assert.ok(texte.includes("Sans compte"), "la voie sans compte est dite");
   }
   assert.ok(
     /--zone-imagerie\) IMAGERIE=1; ZONES_IMAGERIE\+=\(/.test(SH),

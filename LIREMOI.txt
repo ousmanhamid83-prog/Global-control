@@ -28,7 +28,7 @@ Préparer le poste en une commande (une fois, en ligne)
     Linux   : bash scripts/poste/preparer-poste.sh --itineraire --signal
     Windows : powershell -ExecutionPolicy Bypass -File scripts\poste\preparer-poste.ps1 -Itineraire -Signal
   Sans --itineraire ni --signal : serveur, IA et relief seulement, sans Docker. --imagerie ajoute
-  la mosaïque hors ligne (compte Copernicus de l'opérateur, voir plus bas).
+  la mosaïque hors ligne (sans compte, ou avec le compte Copernicus de l'opérateur : voir plus bas).
 - Ce que fait le script, avec un essai à chaque étape et un bilan à la fin (code de sortie 1 si
   une étape a échoué) :
   · construit le serveur autonome (npm ci, build node-server) ;
@@ -44,17 +44,21 @@ Préparer le poste en une commande (une fois, en ligne)
     serveur de relief, plus de Docker pour le relief. Liaison lente : copier data/relief depuis
     une autre machine (clé USB) revient au même ;
   · imagerie hors ligne (--imagerie ; Windows -Imagerie) : mosaïque Sentinel-2 en vraies couleurs
-    des zones choisies, zooms 8 à 12, dans public/sentinel (ou AFRICONTROL_IMAGERIE_TUILES), là
+    des zones choisies, zooms 9 à 12 sans compte (8 à 12 avec), dans public/sentinel (ou AFRICONTROL_IMAGERIE_TUILES), là
     où la console la lit sans réseau. Défaut : le poste, FTTJ ± 0,55° (274 tuiles). Zones en
     degrés décimaux, RÉPÉTABLES : --zone-imagerie 11.6,12.7,14.5,15.6 --zone-imagerie
     13.2,13.9,20.5,21.2 (Windows : -ZoneImagerie "11.6,12.7,14.5,15.6","13.2,13.9,20.5,21.2").
-    Il faut le compte Copernicus gratuit de l'opérateur (la console, elle, s'en passe : voir
-    « Imagerie Sentinel-2 ») : client OAuth créé sur https://shapps.dataspace.copernicus.eu/dashboard/#/account/settings
+    SANS COMPTE (depuis le 16 décembre 2026) : les scènes publiques de Microsoft Planetary
+    Computer, la moins nuageuse des 12 derniers mois dessus. Ce service ne sert pas Sentinel-2
+    plus large que le zoom 9 (mesuré) : le zoom 8 vient du pack livré AfriControl-2-tuiles-z8.zip,
+    ou du compte. Essai réel : 5 tuiles autour de N'Djamena, zooms 9 à 11, écrites en 4 s.
+    AVEC le compte Copernicus gratuit de l'opérateur (facultatif) : son composite « moins
+    nuageux », dès le zoom 8 ; client OAuth créé sur https://shapps.dataspace.copernicus.eu/dashboard/#/account/settings
     (User Settings → OAuth clients → Create), puis AFRICONTROL_SENTINEL_ID et
-    AFRICONTROL_SENTINEL_SECRET dans poste.env — le script ne les écrit jamais lui-même. Une tuile
-    = une requête sur le quota mensuel du compte : le script compte avant de lancer, prévient
-    au-delà de 2000 et refuse au-delà de 10 000 sans --oui. Autres réglages (zooms jusqu'à 14,
-    fenêtre, nuages, essai à blanc) : node scripts/poste/imagerie-poste.mjs --help ;
+    AFRICONTROL_SENTINEL_SECRET dans poste.env — le script ne les écrit jamais lui-même ; une tuile
+    = une requête sur le quota mensuel du compte. Dans les deux cas, le script compte avant de
+    lancer, prévient au-delà de 2000 tuiles et refuse au-delà de 10 000 sans --oui. Autres
+    réglages (zooms jusqu'à 14, fenêtre, nuages, essai à blanc) : node scripts/poste/imagerie-poste.mjs --help ;
   · itinéraire (--itineraire, Docker) : carte OpenStreetMap du Tchad (151 Mo), graphe OSRM
     préparé, serveur sur 127.0.0.1:5810 qui redémarre avec la machine ; essai N'Djamena → Abéché ;
   · relais Signal (--signal, Docker) : signal-cli-rest-api sur 127.0.0.1:8085, qui redémarre
@@ -827,6 +831,10 @@ Revue complète du 16 décembre 2026 : réglages sans effet, textes faux, trous 
   « EW » et « Mode 4 » que le poste n'a pas : elle dit ce que le gel bloque vraiment (les pages de
   travail, le rejeu, le verrou de piste, les clés agent nouvelles). Les seuils (5 échecs en 10 min,
   8 clés fausses en 5 min, verrou de 15 min) ont été relus dans guard.ts : justes.
+- LA PRÉPARATION HORS LIGNE (--imagerie) s'arrêtait sans compte Copernicus et le bilan réclamait un
+  client OAuth. Elle passe maintenant par le service public sans compte (zooms 9 à 12), le compte
+  restant possible et prioritaire ; ses tests tournent contre un faux service local (l'un des
+  anciens tests serait sinon parti sur le vrai réseau).
 - L'ARCHIVE DE CODE AfriControl-1-code.zip datait du 22 novembre : extraite, elle installait le
   poste d'avant trois semaines de corrections. Elle se refait depuis le commit courant :
   bash scripts/archive-code.sh, à relancer à chaque livraison.
@@ -2045,7 +2053,10 @@ Imagerie Sentinel-2 (Copernicus) — Capteurs > Outils, couche « Sentinel-2 »
   aucun compte) : la scène la plus récente à moins de 30 % de nuages des 20 derniers jours, 10 m
   natif, et chaque tuile datée de la scène qui couvre son centre (« Image à l'écran : Sentinel-2,
   prise le 13 déc. 9 h 23 UTC (il y a 3 jours) »). On lit une piste, un bâtiment, un convoi — pas
-  une voiture isolée. Zooms 6 à 15 (au-delà de 13, agrandi : l'écran dit 10 m). Avant, sans clé, la
+  une voiture isolée. Sans clé, zooms 9 à 15, de la vue « Veille » à la plus proche (le service
+  public refuse plus large, mesuré ; au-delà de 13, agrandi : l'écran dit 10 m) ; avec la clé, dès
+  le zoom 6. AFRICONTROL_SENTINEL_PUBLIC change l'adresse du service public (un miroir), pour la
+  console comme pour la préparation hors ligne. Avant, sans clé, la
   couche ne montrait que la mosaïque locale ou rien.
 - Clé Copernicus (gratuite, FACULTATIVE) : posée, elle passe avant, avec le composite « moins
   nuageux » ≤ 20 jours de Copernicus. Compte sur dataspace.copernicus.eu, client OAuth, puis
@@ -2542,7 +2553,8 @@ autoriser ces domaines (HTTPS, port 443) :
                               et vers quels numéros.
   Ollama sous Windows       : l'application cherche ses mises à jour sur ollama.com (aucune
                               question, aucune réponse n'y part).
-Pendant la préparation seulement (script, une fois) : registry.npmjs.org (dépendances),
+Pendant la préparation seulement (script, une fois) : planetarycomputer.microsoft.com (--imagerie
+  sans compte), registry.npmjs.org (dépendances),
   ollama.com et github.com (Ollama ; Windows : winget), registry.ollama.ai (modèle),
   copernicus-dem-90m.s3.amazonaws.com (relief), download.openstreetmap.fr (repli
   download.geofabrik.de : carte OSM), ghcr.io (image OSRM), registry-1.docker.io (repli

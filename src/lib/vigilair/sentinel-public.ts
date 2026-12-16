@@ -9,6 +9,12 @@
  */
 
 export const PC_API = "https://planetarycomputer.microsoft.com/api";
+/**
+ * Le zoom le plus large que sert la mosaïque publique : mesuré le 16 décembre 2026, le zoom 8 est
+ * refusé (« Zoom level 8 is below the minimum zoom level 9 configured for collection
+ * sentinel-2-l2a »). Plus large, seule la clé Copernicus sert Sentinel-2.
+ */
+export const ZOOM_MIN_PUBLIC = 9;
 /** Les scènes des 20 derniers jours : Sentinel-2 repasse tous les 2 à 5 jours. */
 export const FENETRE_JOURS = 20;
 /** Au-delà de 30 % de nuages, la scène cache plus qu'elle ne montre. */
@@ -75,9 +81,15 @@ export function sceneDe(reponse: unknown): Scene | null {
 }
 
 /** L'adresse d'une tuile de la mosaïque enregistrée, en vraies couleurs, en JPEG. */
-export function urlTuile(idRecherche: string, z: number, x: number, y: number): string {
+export function urlTuile(
+  idRecherche: string,
+  z: number,
+  x: number,
+  y: number,
+  api = PC_API,
+): string {
   return (
-    `${PC_API}/data/v1/mosaic/${encodeURIComponent(idRecherche)}/tiles/WebMercatorQuad/${z}/${x}/${y}@1x` +
+    `${api}/data/v1/mosaic/${encodeURIComponent(idRecherche)}/tiles/WebMercatorQuad/${z}/${x}/${y}@1x` +
     "?collection=sentinel-2-l2a&assets=visual&asset_bidx=visual%7C1%2C2%2C3&nodata=0&format=jpg"
   );
 }
@@ -223,9 +235,9 @@ export function meilleurPassage(reponse: unknown, coins: [number, number][]): Pa
 }
 
 /** L'image PNG d'un passage sur le cadre, en vraies couleurs, transparente hors de la scène. */
-export function urlPassage(id: string, bbox: Cadre["bbox"]): string {
+export function urlPassage(id: string, bbox: Cadre["bbox"], api = PC_API): string {
   return (
-    `${PC_API}/data/v1/item/bbox/${bbox.join(",")}/${PX_PAIRE}x${PX_PAIRE}.png` +
+    `${api}/data/v1/item/bbox/${bbox.join(",")}/${PX_PAIRE}x${PX_PAIRE}.png` +
     `?collection=sentinel-2-l2a&item=${encodeURIComponent(id)}` +
     "&assets=visual&asset_bidx=visual%7C1%2C2%2C3&coord_crs=epsg%3A3857&dst_crs=epsg%3A3857&nodata=0"
   );

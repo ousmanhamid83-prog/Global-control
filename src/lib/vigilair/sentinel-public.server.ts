@@ -4,6 +4,7 @@
  * La clé Copernicus de l'opérateur, si elle est posée, passe avant (sentinelhub.server.ts).
  */
 import { UA_POSTE as UA } from "./agent-http.ts";
+import { env } from "@/lib/env.server";
 import type { ChangePair } from "./sentinelhub.server";
 import {
   cadrePaire,
@@ -18,6 +19,7 @@ import {
   sceneDe,
   urlPassage,
   urlTuile,
+  ZOOM_MIN_PUBLIC,
   type Passage,
   type Scene,
 } from "./sentinel-public.ts";
@@ -57,6 +59,9 @@ async function appeler(url: string, init: RequestInit, ms: number): Promise<Resp
   }
 }
 
+/** Le service public : Planetary Computer, ou le miroir que dit AFRICONTROL_SENTINEL_PUBLIC. */
+const api = () => env("AFRICONTROL_SENTINEL_PUBLIC")?.replace(/\/+$/, "") || PC_API;
+
 const json = (corps: unknown): RequestInit => ({
   method: "POST",
   headers: { "Content-Type": "application/json", Accept: "application/json" },
@@ -67,7 +72,7 @@ async function mosaique(): Promise<string | null> {
   const c = g.__afriPcMosaique;
   if (c && Date.now() - c.at < MOSAIQUE_MS) return c.id;
   const r = await appeler(
-    `${PC_API}/data/v1/mosaic/register`,
+    `${api()}/data/v1/mosaic/register`,
     json(corpsMosaique(Date.now())),
     15000,
   );
@@ -83,11 +88,7 @@ async function mosaique(): Promise<string | null> {
 async function sceneAuCentre(cle: string, lat: number, lon: number): Promise<Scene | null> {
   const vu = scenes.get(cle);
   if (vu && Date.now() - vu.at < SCENE_MS) return vu.scene;
-  const r = await appeler(
-    `${PC_API}/stac/v1/search`,
-    json(corpsScene(lat, lon, Date.now())),
-    15000,
-  );
+  const r = await appeler(`${api()}/stac/v1/search`, json(corpsScene(lat, lon, Date.now())), 15000);
   if (!r) return vu?.scene ?? null;
   const scene = sceneDe(await r.json().catch(() => null));
   if (scenes.size > 5000) scenes.delete(scenes.keys().next().value!);
@@ -105,11 +106,17 @@ export async function tuileSentinelPublique(
   y: number,
   centre: { lat: number; lon: number },
 ): Promise<{ bytes: Uint8Array; scene: Scene } | null> {
+  // Plus large que le zoom 9, le service refuse : rien à lui demander.
+  if (z < ZOOM_MIN_PUBLIC) return null;
   const scene = await sceneAuCentre(`${z}/${x}/${y}`, centre.lat, centre.lon);
   if (!scene) return null;
   const id = await mosaique();
   if (!id) return null;
-  const r = await appeler(urlTuile(id, z, x, y), { headers: { Accept: "image/jpeg" } }, 20000);
+  const r = await appeler(
+    urlTuile(id, z, x, y, api()),
+    { headers: { Accept: "image/jpeg" } },
+    20000,
+  );
   if (!r) return null;
   const bytes = new Uint8Array(await r.arrayBuffer());
   return bytes.byteLength > 1000 ? { bytes, scene } : null;
@@ -124,7 +131,7 @@ async function image(
   id: string,
   bbox: Parameters<typeof urlPassage>[1],
 ): Promise<Uint8Array | null> {
-  const r = await appeler(urlPassage(id, bbox), { headers: { Accept: "image/png" } }, 30000);
+  const r = await appeler(urlPassage(id, bbox, api()), { headers: { Accept: "image/png" } }, 30000);
   if (!r) return null;
   const b = new Uint8Array(await r.arrayBuffer());
   return b.byteLength > 1000 ? b : null;
@@ -142,7 +149,7 @@ async function paireAJour(
   const f = fenetresPaire(Date.now());
   const chercher = async (fenetre: [number, number]) => {
     const r = await appeler(
-      `${PC_API}/stac/v1/search`,
+      `${api()}/stac/v1/search`,
       json(corpsPassages(cadre.coins, fenetre)),
       15000,
     );
