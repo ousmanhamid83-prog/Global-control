@@ -4,7 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { PaintFilters } from "@/components/vigilair/paint-filters";
 import { PLATFORM_BY_ID, originLabel } from "@/lib/vigilair/catalog";
 import { originTone } from "@/lib/vigilair/format";
-import { friendLabel, isFriend } from "@/lib/vigilair/friends";
+import { friendLabel, isCooperatif } from "@/lib/vigilair/friends";
 import { iffModesLine } from "@/lib/vigilair/iff";
 import {
   BDS_NOTES,
@@ -114,8 +114,10 @@ export function IffView() {
                         {t.iff ? <Badge>{surveillanceLabel(t.iff.surveillance)}</Badge> : null}
                       </span>
                       <span className="flex flex-wrap items-center gap-1">
-                        {isFriend(t) && t.friendKind ? (
-                          <Badge tone="ok">{friendLabel(t.friendKind)}</Badge>
+                        {isCooperatif(t) && t.friendKind ? (
+                          <Badge tone={t.friendKind === "civil" ? "default" : "ok"}>
+                            {friendLabel(t.friendKind)}
+                          </Badge>
                         ) : (
                           <Badge tone={originTone(t.origin)}>
                             {t.origin ? originLabel(t.origin) : "—"}
@@ -269,7 +271,7 @@ function SelectedDecode({ track }: { track: Track }) {
           </p>
         </div>
         <div className="flex flex-wrap gap-1">
-          {isFriend(track) && track.friendKind ? (
+          {isCooperatif(track) && track.friendKind ? (
             <Badge tone={track.friendKind === "civil" ? "default" : "ok"}>
               {track.friendKind === "civil" ? "CIVIL" : `AMI ${friendLabel(track.friendKind)}`}
             </Badge>

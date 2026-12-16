@@ -1,7 +1,7 @@
 /** Bulles de protection C-UAS — N'Djamena. AfriControl n'émet pas. */
 
 import { droneDeclare } from "./drones-oaci.ts";
-import { isFriend } from "./friends.ts";
+import { isCooperatif, isFriend } from "./friends.ts";
 import { haversineKm, headingBetween } from "./geo.ts";
 import { PROTECTED_SITES } from "./sensors.ts";
 import type { ProtectedSite, Track } from "./types";
@@ -73,7 +73,7 @@ export function getLiveZones(): ZoneRow[] {
 
 /** UAS / piste mandatée. Civil 1090ES (pas un drone déclaré) = trafic, pas une intrusion. */
 export function isUasThreat(t: Track): boolean {
-  if (isFriend(t)) return false;
+  if (isCooperatif(t)) return false;
   // Un rejeu est du passé : il ne déclenche jamais une intrusion (ni son signalement au serveur).
   if (t.feed === "rejeu") return false;
   // Exercice : le drone joue un intrus, et c'est précisément ce que l'exercice éprouve.

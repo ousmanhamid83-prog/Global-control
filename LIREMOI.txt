@@ -48,8 +48,8 @@ Préparer le poste en une commande (une fois, en ligne)
     où la console la lit sans réseau. Défaut : le poste, FTTJ ± 0,55° (274 tuiles). Zones en
     degrés décimaux, RÉPÉTABLES : --zone-imagerie 11.6,12.7,14.5,15.6 --zone-imagerie
     13.2,13.9,20.5,21.2 (Windows : -ZoneImagerie "11.6,12.7,14.5,15.6","13.2,13.9,20.5,21.2").
-    Il faut le compte Copernicus gratuit de l'opérateur, le même que l'imagerie satellite fraîche de la
-    console : client OAuth créé sur https://shapps.dataspace.copernicus.eu/dashboard/#/account/settings
+    Il faut le compte Copernicus gratuit de l'opérateur (la console, elle, s'en passe : voir
+    « Imagerie Sentinel-2 ») : client OAuth créé sur https://shapps.dataspace.copernicus.eu/dashboard/#/account/settings
     (User Settings → OAuth clients → Create), puis AFRICONTROL_SENTINEL_ID et
     AFRICONTROL_SENTINEL_SECRET dans poste.env — le script ne les écrit jamais lui-même. Une tuile
     = une requête sur le quota mensuel du compte : le script compte avant de lancer, prévient
@@ -432,6 +432,7 @@ GPS du poste (position + heure réelles) — Capteurs > GNSS
     AFRICONTROL_GPS=/dev/ttyUSB0 npm run dev        clé USB / série (Linux/macOS ; baud AFRICONTROL_GPS_BAUD, défaut 9600)
     AFRICONTROL_GPS=127.0.0.1:2947 npm run dev      flux NMEA en TCP (gpsd « gpspipe -r », ser2net, device réseau)
     AFRICONTROL_GPS=off                             coupe la liaison (défaut : non réglée)
+    (VIGILAIR_GPS, l'ancien nom, est encore lu quand AFRICONTROL_GPS n'est pas réglée.)
 - Windows : expose la clé USB GPS en TCP (gpsd, ser2net, com2tcp) puis AFRICONTROL_GPS=hote:port.
 - Capteurs > GNSS montre le fix (position, UTC, satellites, HDOP) ; le diagnostic (Outils) l'affiche aussi.
 
@@ -444,10 +445,12 @@ Imagerie satellite de nuit — honnêtement
   nuages au clair de lune + lumières des villes). La capture nocturne avec villes = cette couche-là.
 - En DÉTAIL (tuiles du zoom 10 et plus), « Visible » est l'ARCHIVE Esri World Imagery : une
   mosaïque NETTE, valable jour comme nuit, datée par ses métadonnées. On lit les rues la nuit aussi.
-- Bascule AUTO jour/nuit (bouton sous les couches, actif par défaut) : la nuit, SEULES les vues
-  larges passent en « Nuit » (le détail garde l'archive nette) ; retour « Visible » au jour ou dès
-  qu'on repasse en détail. Un choix manuel (IR, Nuit…) n'est jamais écrasé ; « Auto nuit coupé »
-  laisse la main. Le bouton affiche « Auto · Nuit » seulement quand il a réellement basculé.
+- Bascule AUTO jour/nuit (bouton sous les couches, COUPÉE par défaut depuis le 16 décembre 2026) :
+  allumée, la nuit, SEULES les vues larges (tuiles jusqu'au zoom 9) passent en « Nuit », les
+  lumières des villes, au lieu de l'image du jour ; le détail garde l'archive nette ; retour
+  « Visible » au jour ou dès qu'on repasse en détail. Un choix manuel (IR, Nuit…) n'est jamais
+  écrasé. Le bouton affiche « Auto · Nuit » seulement quand il a réellement basculé. Elle était
+  allumée par défaut parce que le visible était noir la nuit ; il ne l'est plus.
 - Imagerie qui semble floue/sombre alors qu'on est EN LIGNE : laisser 10–20 s au premier affichage
   d'une zone (l'imagerie fine Esri 0,3 m charge progressivement, tuile par tuile). Tant qu'elle
   n'est pas arrivée, le poste montre la mosaïque locale plus grossière si elle est installée (sa
@@ -455,13 +458,14 @@ Imagerie satellite de nuit — honnêtement
   finit toujours par remplacer la locale.
 
 Couverture imagerie par continent — quelle couche pour voir le monde
-- Pour une vue qui couvre Afrique + Moyen-Orient + Europe + Russie + Asie en continu : utiliser la
-  couche « IR 10.5 » (infrarouge). Mesuré : l'IR rend une imagerie riche partout, 24 h/24 (y compris
-  Asie et Russie Est). La couche « Nuit » (VIIRS) couvre aussi le monde la nuit (lumières des villes).
-- AUTO : le bouton « Auto IR monde » (sous les couches, actif par défaut) bascule tout seul sur IR
-  dès qu'on passe aux vues larges (AES / Sahel / Monde) → couverture monde garantie, jour et nuit ;
-  retour « Visible » en détail (archive nette). Priorité : IR (vue large) > Visible (détail). Un choix
-  manuel de couche n'est jamais écrasé. « Auto IR coupé » laisse « Auto jour/nuit » gérer la nuit.
+- « Visible » couvre maintenant tous les continents, de jour comme de nuit, d'une image de moins
+  de 24 h (voir plus bas). « IR 10.5 » (infrarouge) reste la couche des nuages de l'instant, 24 h/24 ;
+  « Nuit » (VIIRS), celle des lumières des villes.
+- AUTO : le bouton « Auto IR monde » (sous les couches, COUPÉ par défaut depuis le 16 décembre
+  2026) : allumé, il passe en IR dès qu'on est en vue large (tuiles jusqu'au zoom 9), au lieu de
+  l'image visible ; retour « Visible » en détail (archive nette). Un choix manuel de couche n'est
+  jamais écrasé. Il était allumé par défaut pour « garantir la couverture monde » : le visible la
+  donne maintenant lui-même, et l'IR (1 à 2 km, nuages seulement) cachait l'image du sol.
 
 Actualisation de l'imagerie — à quelle cadence (honnêtement)
 - Vue continent / monde (IR ou Visible géostationnaire, Meteosat/GOES/Himawari) : ~10 minutes (le
@@ -475,7 +479,9 @@ Actualisation de l'imagerie — à quelle cadence (honnêtement)
   légende le dit (« date de prise non publiée par Esri »).
 - Image du jour des polaires (VIIRS de NOAA-20 et NOAA-21, MODIS Aqua) : un passage par jour en
   début d'après-midi, publié par la NASA deux à trois heures plus tard.
-- Sentinel-2 (couche S2) : revisite ~5 jours, composite « moins nuageux » ≤ 20 jours.
+- Sentinel-2 (couche S2) : revisite 2 à 5 jours. Sans clé : la scène la plus récente à moins de
+  30 % de nuages des 20 derniers jours, chaque tuile datée de sa prise ; avec la clé Copernicus,
+  le composite « moins nuageux » ≤ 20 jours.
 - Feux FIRMS (VIIRS thermique) : quelques heures à quotidien. METAR/SIGMET : à chaque relevé (~20 s
   côté poste, sur des bulletins publiés toutes les ~30–60 min). 1090ES réseau : ~toutes les 20 s.
 - « Visible » couvre tous les continents depuis le 5 décembre 2026 : l'image de l'heure par
@@ -519,7 +525,7 @@ Imagerie de moins de 24 h sur tous les continents, datée (5 décembre 2026)
   jusqu'au zoom 9 : la nuit polaire.
 - LIMITES PHYSIQUES, honnêtement. Gratuitement et en moins de 24 h, toute la Terre n'existe qu'à
   250–375 m (polaires, une fois par jour) ou à 0,5–2 km (géostationnaires, toutes les 10 min). Plus
-  fin : Sentinel-2 à 10 m (tous les 2 à 5 jours, couche S2, clé Copernicus) ; au mètre et en
+  fin : Sentinel-2 à 10 m (tous les 2 à 5 jours, couche S2, sans clé) ; au mètre et en
   dessous, l'archive, de quelques mois à quelques années, désormais datée. Une image au mètre de
   moins de 24 h d'un lieu quelconque ne se trouve que chez les opérateurs commerciaux, sur commande.
 
@@ -761,6 +767,66 @@ La carte du poste — MapLibre GL JS (bibliothèque de cartographie libre)
   recalculés à part, écarts de 0,18° au plus (l'écran arrondit au degré) et 0,04 km. Le modèle
   magnétique : les 100 valeurs d'essai officielles retrouvées au millième de nanotesla. Mutants : 36
   sur 36 attrapés.
+
+Revue complète du 16 décembre 2026 : réglages sans effet, textes faux, trous d'image, code mort
+- VUE « IDENT » VIDE HORS DE N'DJAMENA. Mesuré sur les tuiles du poste : l'archive Esri n'a d'image
+  que jusqu'au zoom 17 à Abéché, Faya-Largeau, Komé, Mongo, Moundou, Zouar (Tibesti) et au-dessus
+  du golfe Persique ; rien aux zooms 18 et 19 (Bol : le 18, pas le 19 ; N'Djamena et Niamey : le 19).
+  La vue « ident » (0,3 m, zoom 19), celle qu'ouvre chaque capture, était donc VIDE sur presque tout
+  le Tchad. La carte pose maintenant sous le visible la même imagerie plafonnée au zoom 17, qu'elle
+  agrandit : là où la tuile fine manque, on voit celle-là, et la légende la date et dit son vrai pas
+  au sol. Vu en vrai : Komé en vue ident, « archive Esri prise le 2 juil. 2024 au centre (il y a 2 ans
+  et 5 mois, 0,31 m) · GSD 1,2 m » au lieu de « sans image · GSD — » ; un drone auto-capturé au-dessus
+  du golfe Persique, « prise le 4 avr. 2025 · GSD 1,1 m ». Coût : un quart à un seizième de tuiles en
+  plus, aux zooms 18 et 19 seulement.
+- AMIS. La bascule « Amis » et le filtre « Ami » ne touchaient que les pistes hors 1090 : le trafic
+  ASECNA, qui arrive par le 1090 en direct, restait affiché bascule coupée et absent du filtre
+  « Ami ». Ils agissent maintenant sur tous les amis. Deux définitions d'« ami » coexistaient : le
+  civil hors du théâtre était « ami » pour les filtres et le compte du bandeau, « neutre » pour le
+  cadre APP-6. Une seule maintenant : AMI = le trafic ASECNA du théâtre et nos drones ; COOPÉRATIF =
+  les amis et le civil, qui se déclarent en clair (la posture et les bulles les ignorent) ; le civil
+  reste NEUTRE, partout (badge, dossier, couleur).
+- MILITAIRES. Un appareil militaire au-dessus du théâtre était peint « ami ASECNA » ; ASECNA est la
+  navigation aérienne civile. Il reste maintenant inconnu, à identifier, où qu'il soit.
+- « PHOTO ≤ 60 MIN » (intendant) lisait l'heure de l'image visible la plus récente servie N'IMPORTE
+  OÙ : une tuile fraîche ailleurs le gardait au visible sur un centre de carte vieux d'un jour, et
+  l'inverse. Il lit maintenant l'image au CENTRE de la carte (la tuile reçue, ou /api/image-du-centre
+  qui la demande au proxy) : vue large et image de plus de 60 min → IR ; image de 45 min au plus →
+  retour au visible ; vue fine (archive datée) → visible. Vu en vrai le 16 décembre à 17 h 35 WAT,
+  armé depuis « Bot » en vue Sahel : « Image visible au centre de 253 min, plus de 60. Passage en
+  IR 10.5. »
+- BASCULES « Auto IR monde » et « Auto jour/nuit » : allumées par défaut sur une prémisse devenue
+  fausse (le visible noir la nuit, sans couverture mondiale). Coupées par défaut ; allumées, elles
+  font ce que dit leur bouton.
+- FENÊTRE D'ARMEMENT DES SOURCES (de nuit seulement) : elle lisait l'heure du PC, pas celle du poste ;
+  un PC réglé en UTC décalait la fenêtre d'une heure. Elle lit l'heure du poste (WAT, celle du
+  bandeau).
+- LE PAS AU SOL de Sentinel-2 : la carte disait « GSD 138 m » et le bandeau du COP « GSD 34 m » pour
+  le même écran (le bandeau recalculait depuis l'échelle choisie). Les deux disent maintenant la
+  tuile reçue au centre (76 m à Komé en vue Veille) ; sans scène, « GSD — ».
+- LE TITRE D'UNE CAPTURE ne s'affiche que si la carte est posée dessus : après le choix de Komé, le
+  bandeau disait encore « Ident · UNIDENT · UAV 10 m », un drone du golfe Persique.
+- SENTINEL-2 SANS CLÉ : voir « Imagerie Sentinel-2 ». La couche, le comparateur avant/après et la
+  surveillance de changement des sites marchent sans compte, sur les scènes publiques de Planetary
+  Computer, chacune datée de sa prise. Vu en vrai : couche à Komé, « Sentinel-2, prise le 15 déc.
+  9 h 14 UTC (il y a 31 h) » ; comparateur de Komé en 2,8 s, Sentinel-2B du 31 octobre 9 h 11 UTC
+  contre Sentinel-2C du 15 décembre 9 h 14 UTC, nuages < 0,1 %.
+- À SAVOIR (pas corrigé, mesuré) : entre fin octobre et mi-décembre, la végétation sèche. À Komé,
+  le comparateur donne 19,2 % de « changement », surtout des champs et de la brousse passés du vert
+  au brun ; le seuil par défaut de la surveillance automatique est 8 %. Allumée en cette saison, elle
+  sonnerait sur la saison, pas sur un engin. Correction possible : écarter les pixels végétaux
+  (indice NDVI, bandes rouge et proche infrarouge, que Planetary Computer sert aussi).
+- CODE MORT retiré : l'état « hebdomadaire activé » de l'intendant, jamais lu ; l'heure de l'image
+  visible, de Sentinel-2 et du relief dans les métadonnées d'imagerie, plus lues depuis que les
+  tuiles disent leur date ; le crédit « clé Copernicus à configurer » de la couche Sentinel-2 ; une
+  seconde définition d'« ami » dans app6.ts ; un calcul de cadre en double dans sentinelhub.server.ts.
+- TEXTES FAUX corrigés : « Capture = Sentinel-2 10 m si clé, sinon IR/Esri » (la capture pose la
+  carte en vue ident, couche visible) ; « La couche Sentinel-2 apparaît une fois la clé posée » ;
+  « Nécessite la clé Copernicus » (surveillance de changement, comparateur) ; « Auto IR » et « Auto
+  jour/nuit » « actifs par défaut ».
+- Tests : nouveaux tests pour les amis et le filtre, le militaire, l'heure du poste, la règle Photo,
+  Sentinel-2 sans clé (cadre, fenêtres, emprise, meilleur passage, adresses, dates) et la tuile
+  réellement vue sous un trou. Chaque test des amis et de la règle Photo échoue sur l'ancien code.
 
 Symbologie APP-6 et radar
 - Les pistes portent le cadre OTAN APP-6 (le cadre = l'affiliation ; ouvert en bas = aérien).
@@ -1954,25 +2020,31 @@ Phénomènes mondiaux — le lointain à un clic, sans noyer le poste
   lointain (Indonésie, Népal…) ne doit pas noyer la veille de FTTJ : il n'arme pas d'alerte.
 - Pour les retrouver quand même, le bandeau d'alertes porte une pastille « N monde » (icône globe).
   Un clic ouvre le volet « Phénomènes mondiaux » : TOUS les événements réels, triés par gravité puis
-  distance, chacun avec « Capture imagerie » (imagerie réelle de la zone — Sentinel-2 10 m si clé,
-  sinon IR/Esri). Réception seule : le poste regarde, il ne commande rien.
+  distance, chacun avec « Capture imagerie » : la carte se pose sur la zone (vue ident, couche
+  visible) et la ligne d'imagerie dit la source et la date de prise (l'archive nette à ce zoom ;
+  la couche « Sentinel-2 » pour une image de quelques jours). Réception seule : le poste regarde, il
+  ne commande rien.
 - SITES MINIERS : une crue, un feu ou un séisme à ≤ 200 km d'un site minier (Komé, Essakane, Tasiast,
   Geita, Kibali…) SONNE toujours en alerte, où qu'il soit sur le continent, même hors du théâtre de
   FTTJ — l'alerte porte « près de <site> (<km>) ». La sûreté d'un site isolé prime ; seuls les feux
   FIRMS lointains de masse restent filtrés pour ne pas saturer.
 
-Imagerie Sentinel-2 fraîche (Copernicus) — Capteurs > Outils, couche « Sentinel-2 »
-- Le poste ne possède pas de satellite. Il interroge l'API Copernicus avec le compte GRATUIT de
-  l'opérateur (Copernicus Data Space Ecosystem) : images Sentinel-2 fraîches, 10 m natif. On lit une
-  piste, un bâtiment, un convoi — pas une voiture isolée. Composite « moins nuageux » ≤ 20 jours,
-  crédité honnêtement (fenêtre réelle, jamais un faux « live »).
-- Clé gratuite : compte sur dataspace.copernicus.eu, client OAuth, puis
+Imagerie Sentinel-2 (Copernicus) — Capteurs > Outils, couche « Sentinel-2 »
+- Le poste ne possède pas de satellite. SANS CLÉ (depuis le 16 décembre 2026), il lit les scènes
+  Sentinel-2 L2A publiques que Microsoft Planetary Computer republie (planetarycomputer.microsoft.com,
+  aucun compte) : la scène la plus récente à moins de 30 % de nuages des 20 derniers jours, 10 m
+  natif, et chaque tuile datée de la scène qui couvre son centre (« Image à l'écran : Sentinel-2,
+  prise le 13 déc. 9 h 23 UTC (il y a 3 jours) »). On lit une piste, un bâtiment, un convoi — pas
+  une voiture isolée. Zooms 6 à 15 (au-delà de 13, agrandi : l'écran dit 10 m). Avant, sans clé, la
+  couche ne montrait que la mosaïque locale ou rien.
+- Clé Copernicus (gratuite, FACULTATIVE) : posée, elle passe avant, avec le composite « moins
+  nuageux » ≤ 20 jours de Copernicus. Compte sur dataspace.copernicus.eu, client OAuth, puis
   AFRICONTROL_SENTINEL_ID=<id> AFRICONTROL_SENTINEL_SECRET=<secret> npm run dev
 - « Tester la clé » dans Outils vérifie que le jeton est obtenu. Lecture seule : le poste lit des
   images publiques, il ne commande aucun satellite. Pour le sous-métrique (30 cm), il faut une clé
   commerciale (Planet/Maxar) — je ne simule pas ce que le compte gratuit ne donne pas.
 - REPLI HORS LIGNE : la mosaïque embarquée dans le poste (public/sentinel) prend le relais quand il
-  n'y a pas de clé, pas de réseau, ou que Copernicus refuse — le cas du poste isolé au bout de
+  n'y a pas de scène publique récente ici, pas de réseau, ou que Copernicus refuse — le cas du poste isolé au bout de
   l'antenne. Elle est créditée comme telle (« mosaïque embarquée (hors ligne) »), jamais présentée
   comme une image fraîche, et une tuile absente du disque reste une absence franche, pas une image
   inventée.
@@ -1981,7 +2053,8 @@ Détection auto pour les sites (Capteurs > Changement > Sites surveillés)
 - CHANGEMENT AUTO : interrupteur « Surveillance changement auto (Sentinel-2) ». Le poste passe en
   revue les sites (un toutes les 3 min), compare seul les deux passages, et SONNE si la zone a bougé
   au-delà du seuil réglable (% du cadre). C'est de la détection de CHANGEMENT (piste/bâtiment/engin
-  neuf), PAS d'objet ni d'identité. Nécessite la clé Copernicus (sinon le scan ne renvoie rien).
+  neuf), PAS d'objet ni d'identité. Marche sans clé (deux scènes publiques datées, voir le
+  comparateur) ; la clé Copernicus, si elle est posée, passe avant.
 - PAR SITE : à l'ajout, « Intrusion aérienne armée » (on/off) et « Rayon alerte phénomènes (km) »
   propre au site (sinon défaut : feu 40 km, crue/séisme 200 km). Les badges « désarmé » / « alerte
   N km » le rappellent dans la liste.
@@ -2290,16 +2363,21 @@ Comparateur avant/après — Capteurs > onglet « Changement »
 - Pas de direct : un satellite ne repasse que tous les quelques jours. On ne traque pas une voiture
   qui roule ; on compare deux PASSAGES DATÉS du même périmètre. C'est pour ça qu'on lance des
   satellites : chaque passage est une date, et le changement se lit ENTRE deux dates.
-- Choisir un site minier, « Analyser le périmètre » : le poste va chercher deux composites
-  Sentinel-2 10 m du même cadre — un récent (20 derniers jours) et un ancien (fenêtre finissant il y
-  a ~45 j). Un curseur (swipe) montre l'avant et l'après ; le bouton « Afficher le changement »
+- Choisir un site minier, « Analyser le périmètre » : le poste va chercher deux images
+  Sentinel-2 10 m du même cadre — une récente (20 derniers jours) et une ancienne (fenêtre de 20 j
+  finissant il y a 45 j). SANS CLÉ : pour chaque fenêtre, LA scène la moins nuageuse qui couvre tout
+  le cadre (un site à cheval sur deux tuiles Sentinel-2 n'est souvent couvert que par l'une), avec
+  son satellite, son heure de prise et ses nuages (« Sentinel-2B · prise le 2026-12-13 09:23 UTC ·
+  nuages < 0,1 % sur la scène ») ; une scène qui ne couvre qu'une partie le dit. Avec la clé, deux
+  composites Copernicus. Le cadre a son vrai rayon au sol à toute latitude (avant : vrai à
+  l'équateur, 30 % trop petit à 45°). Un curseur (swipe) montre l'avant et l'après ; le bouton « Afficher le changement »
   allume en orange ce qui a bougé (une piste neuve, un bâtiment, un engin apparu) et donne un % de
   changement estimé.
 - Honnêteté : c'est une DIFFÉRENCE D'IMAGE, pas une détection d'objet ni une identification. À 10 m
   on lit une piste ou un carreau, jamais une voiture isolée ni un visage (comme Google montre la
-  scène mais floute les plaques). Réception / lecture seule : le poste lit Copernicus, il ne commande
-  aucun satellite. Nécessite la clé Copernicus gratuite (même clé que la couche « Sentinel-2 ») ;
-  sans clé, l'onglet le dit au lieu d'inventer une image.
+  scène mais floute les plaques). Réception / lecture seule : le poste lit des images publiques, il
+  ne commande aucun satellite. Sans image (service injoignable, aucune scène sur une fenêtre),
+  l'onglet dit pourquoi au lieu d'en inventer une.
 
 Sites surveillés — ajouter ses propres sites au périmètre de sécurité (Capteurs > Changement)
 - Le lot d'usine (sites miniers) n'est jamais complet. L'opérateur ajoute ses propres sites — camp,
@@ -2439,7 +2517,8 @@ autoriser ces domaines (HTTPS, port 443) :
   Imagerie nette (archive)  : clarity.maptiles.arcgis.com  server.arcgisonline.com
   Date de l'archive         : metadata.maptiles.arcgis.com  s3-us-west-2.amazonaws.com
   Imagerie de l'heure, du jour : gibs.earthdata.nasa.gov  view.eumetsat.int  tiles.maps.eox.at
-  Sentinel-2 Copernicus     : sh.dataspace.copernicus.eu  identity.dataspace.copernicus.eu
+  Sentinel-2 sans clé       : planetarycomputer.microsoft.com
+  Sentinel-2 avec la clé    : sh.dataspace.copernicus.eu  identity.dataspace.copernicus.eu
   1090ES réseau / registre  : opendata.adsb.fi  api.adsb.lol  api.adsbdb.com
   Météo / aéroport          : aviationweather.gov
   Météo spatiale            : services.swpc.noaa.gov

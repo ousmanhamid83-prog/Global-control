@@ -3,7 +3,7 @@ import { PLATFORM_BY_ID, threatRank } from "./catalog";
 import { methodBlurb } from "./engine";
 import { bulletinToJournal, fileEvidence } from "./evidence-store";
 import { AO, HOME, SCALE, haversineKm, nearestCity, theaterRank, type GeoOrigin, type MapScale } from "./geo";
-import { isFriend } from "./friends";
+import { isCooperatif, isFriend } from "./friends";
 import { nextThreatFloor, passesPaintFilter, type ThreatFloor } from "./iff";
 import { autoLockPick, type AutoPick } from "./auto-lock";
 import type { GpsZone } from "./passability";
@@ -36,6 +36,7 @@ import { detectRaids } from "./raid";
 import { lockFire } from "./fire-clock";
 import { emptyFlags, type StewardFlags, type StewardParamId } from "./steward";
 import { setTileRefine } from "./tiles";
+import { ZOOM_MAX_POLAIRE } from "./image-du-jour";
 import { emitDuty } from "./duty-bus";
 import { buildCapture, type CaptureShot, type Phenomenon } from "./capture";
 import type { AlertItem, JournalEntry, Origin, Threat, Track } from "./types";
@@ -238,7 +239,6 @@ type VigilairState = {
   waterId: string | null;
   stewardFlags: StewardFlags;
   stewardHeldIr: boolean;
-  weeklyOn: boolean;
   weeklyDay: number;
   weeklyHour: number;
   lastWeeklyAt: number;
@@ -277,7 +277,7 @@ type VigilairState = {
   setShowPeaks: (on: boolean) => void;
   setGpsZone: (z: GpsZone | null) => void;
   setStewardFlag: (id: StewardParamId, on: boolean) => void;
-  setWeekly: (patch: { on?: boolean; day?: number; hour?: number; lastAt?: number }) => void;
+  setWeekly: (patch: { day?: number; hour?: number; lastAt?: number }) => void;
   pushSteward: (text: string, at: number) => void;
   setViewOrigin: (o: GeoOrigin) => void;
   setPpi: (patch: Partial<PpiParams>) => void;
@@ -417,9 +417,10 @@ function sampleHistory(tracks: Track[], now: number): HistSample {
   };
   for (const t of live) {
     if (t.feed === "adsb") s.adsb += 1;
+    // Le civil coopératif n'est ni ami ni d'une origine sous mandat : compté au 1090 seulement.
     if (isFriend(t)) {
       s.ami += 1;
-    } else {
+    } else if (!isCooperatif(t)) {
       const o = t.origin ?? "XX";
       if (o === "CN") s.cn += 1;
       else if (o === "TR") s.tr += 1;
@@ -496,8 +497,10 @@ export const useVigilair = create<VigilairState>()((set, get) => ({
   search: "",
   mapScale: "ident",
   satLayer: "vis",
-  autoNight: true,
-  autoWideIr: true,
+  // Coupées par défaut : le visible couvre désormais tous les continents, jour et nuit, en image de
+  // moins de 24 h. Elles l'écrasaient d'office par l'IR ou la Nuit sur toutes les vues larges.
+  autoNight: false,
+  autoWideIr: false,
   satAutoFrom: null,
   satMeta: null,
   copTool: "lock",
@@ -554,7 +557,6 @@ export const useVigilair = create<VigilairState>()((set, get) => ({
   waterId: null,
   stewardFlags: emptyFlags(),
   stewardHeldIr: false,
-  weeklyOn: false,
   weeklyDay: 1,
   weeklyHour: 5,
   lastWeeklyAt: 0,
@@ -612,9 +614,9 @@ export const useVigilair = create<VigilairState>()((set, get) => ({
   },
   applyAutoLayer: () => {
     const s = get();
-    // « Visible » ne vient du géostationnaire (couverture Meteosat/jour) que sur les vues larges
-    // (tileZ < 11). En détail (z ≥ 11), « Visible » est l'archive Esri nette : on n'y touche pas.
-    const visIsLive = SCALE[s.mapScale].tileZ < 11;
+    // Vues larges : le visible y est l'image de l'heure ou du jour (zooms ≤ 9, tile-proxy). En
+    // détail, l'archive nette et datée : on n'y touche pas.
+    const visIsLive = SCALE[s.mapScale].tileZ <= ZOOM_MAX_POLAIRE;
     const next = autoLayerSwitch(s.satLayer, s.satAutoFrom, {
       autoWideIr: s.autoWideIr,
       autoNight: s.autoNight,
@@ -664,10 +666,7 @@ export const useVigilair = create<VigilairState>()((set, get) => ({
       set({ stewardFlags: flags, copTool: "lock" });
       return;
     }
-    set({
-      stewardFlags: flags,
-      weeklyOn: id === "hebdo" ? on : get().weeklyOn,
-    });
+    set({ stewardFlags: flags });
     if (id === "relief") set({ showPeaks: on });
     if (id === "marine") set({ marine: on });
     if (id === "veille") get().setWatchMode(on);
@@ -681,7 +680,6 @@ export const useVigilair = create<VigilairState>()((set, get) => ({
   },
   setWeekly: (patch) =>
     set({
-      ...(patch.on !== undefined ? { weeklyOn: patch.on } : {}),
       ...(patch.day !== undefined ? { weeklyDay: patch.day } : {}),
       ...(patch.hour !== undefined ? { weeklyHour: patch.hour } : {}),
       ...(patch.lastAt !== undefined ? { lastWeeklyAt: patch.lastAt } : {}),

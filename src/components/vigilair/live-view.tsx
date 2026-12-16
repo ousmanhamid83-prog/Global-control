@@ -1157,9 +1157,10 @@ function ArchivesSection() {
 }
 
 /**
- * Imagerie Sentinel-2 fraîche (Copernicus) — le poste ne possède pas de satellite. Il interroge
- * l'API Copernicus avec le compte GRATUIT de l'opérateur. 10 m natif : une piste, un bâtiment, un
- * convoi — pas une voiture. Réel et daté honnêtement ; aucune image inventée.
+ * Imagerie Sentinel-2 (Copernicus) — le poste ne possède pas de satellite. Sans clé, il lit les
+ * scènes publiques (Microsoft Planetary Computer) ; la clé GRATUITE de l'opérateur, si elle est
+ * posée, passe avant. 10 m natif : une piste, un bâtiment, un convoi — pas une voiture. Réel et
+ * daté de sa prise ; aucune image inventée.
  */
 function SentinelSection() {
   const [st, setSt] = useState<{ configured: boolean; ok: boolean; error: string | null } | null>(null);
@@ -1174,12 +1175,12 @@ function SentinelSection() {
   useEffect(() => {
     test();
   }, []);
-  const tone = !st ? "default" : !st.configured ? "warn" : st.ok ? "ok" : "crit";
-  const label = !st ? "…" : !st.configured ? "clé requise" : st.ok ? "clé valide" : "clé en échec";
+  const tone = !st ? "default" : !st.configured ? "default" : st.ok ? "ok" : "crit";
+  const label = !st ? "…" : !st.configured ? "sans clé · scènes publiques" : st.ok ? "clé valide" : "clé en échec";
   return (
     <section id="diag-sentinel" className="space-y-3 rounded-md border border-border bg-surface p-4 col-span-2 hud">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-medium">Imagerie Sentinel-2 fraîche · Copernicus (gratuit)</h2>
+        <h2 className="text-sm font-medium">Imagerie Sentinel-2 · 10 m · Copernicus</h2>
         <div className="flex items-center gap-2">
           <Badge tone={tone}>{label}</Badge>
           <Button size="sm" variant="outline" disabled={busy} onClick={test}>
@@ -1188,15 +1189,17 @@ function SentinelSection() {
         </div>
       </div>
       <p className="text-sm text-muted-foreground">
-        Le poste ne possède pas de satellite : il interroge Copernicus avec <strong>ton compte
-        gratuit</strong>. Résolution 10 m (on lit une piste, un bâtiment, un convoi — pas une voiture
-        isolée), images fraîches datées honnêtement. La couche « Sentinel-2 » apparaît sur la carte
-        une fois la clé posée.
+        Le poste ne possède pas de satellite. <strong>Sans clé</strong>, il lit les scènes
+        Sentinel-2 publiques (Microsoft Planetary Computer, qui republie les données Copernicus) : la
+        couche « Sentinel-2 » de la carte et le comparateur avant/après marchent déjà, chaque image
+        datée de sa prise. La clé Copernicus (gratuite) ajoute la mosaïque la moins nuageuse calculée
+        par Copernicus ; posée, elle passe avant. Résolution 10 m : une piste, un bâtiment, un convoi
+        — pas une voiture isolée.
       </p>
       {st?.error ? <p className="font-mono text-xs text-crit">{st.error}</p> : null}
       {!st?.configured ? (
         <div className="space-y-2 rounded-sm border border-border bg-bg/60 p-3 text-xs text-muted-foreground">
-          <p className="text-fg">Brancher la clé Copernicus (gratuite)</p>
+          <p className="text-fg">Brancher la clé Copernicus (gratuite, facultative)</p>
           <ol className="list-decimal space-y-1 pl-4">
             <li>
               Créer un compte gratuit sur dataspace.copernicus.eu, puis un client OAuth

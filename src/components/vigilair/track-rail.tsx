@@ -5,7 +5,7 @@ import {
   PLATFORM_BY_ID,
 } from "@/lib/vigilair/catalog";
 import { originTone, threatTone } from "@/lib/vigilair/format";
-import { friendLabel, isFriend } from "@/lib/vigilair/friends";
+import { friendLabel, isCooperatif } from "@/lib/vigilair/friends";
 import { passesPaintFilter, passesRailOrigin } from "@/lib/vigilair/iff";
 import { RELEVE_COUPE } from "@/lib/vigilair/live-feeds";
 import { sortTracks, threatOf, useVigilair, type FilterOrigin } from "@/lib/vigilair/store";
@@ -114,7 +114,7 @@ export function TrackRail() {
             const plat = PLATFORM_BY_ID[t.hypotheses[0]?.platformId ?? ""];
             const threat = threatOf(t);
             const active = t.id === selectedId;
-            const ami = isFriend(t);
+            const ami = isCooperatif(t);
             return (
               <li key={t.id}>
                 <button

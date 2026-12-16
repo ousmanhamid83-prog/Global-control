@@ -489,7 +489,8 @@ function SiteManager() {
         </div>
         <p className="text-[11px] text-muted-foreground">
           Détection de CHANGEMENT (piste/bâtiment/engin neuf), pas d'objet ni d'identité. Un site toutes
-          les 3 min. Nécessite la clé Copernicus (sinon le scan ne renvoie rien).
+          les 3 min. Sans clé : deux scènes Sentinel-2 publiques datées (Planetary Computer) ; la clé
+          Copernicus, si elle est posée, passe avant.
         </p>
       </div>
 
@@ -1299,8 +1300,9 @@ export function ChangeCompare() {
           </div>
           <p className="text-sm text-muted-foreground">
             Pas de direct : un satellite ne repasse que tous les quelques jours. On compare donc deux{" "}
-            <strong>passages datés</strong> du même cadre. Le poste lit des images publiques
-            Copernicus — il ne commande aucun satellite. On lit une <strong>piste neuve, un bâtiment,
+            <strong>passages datés</strong> du même cadre. Le poste lit des images Sentinel-2 publiques
+            (Copernicus ; sans clé, par Microsoft Planetary Computer) — il ne commande aucun satellite.
+            On lit une <strong>piste neuve, un bâtiment,
             un engin apparu</strong> ; jamais une voiture isolée ni une identité (c'est une différence
             d'image, pas une reconnaissance d'objet).
           </p>
@@ -1334,12 +1336,16 @@ export function ChangeCompare() {
 
         {pair && !pair.ok ? (
           <div className="space-y-2 rounded-md border border-border bg-surface p-4 text-sm">
+            <div className="flex items-center gap-2">
+              <Badge tone="crit">indisponible</Badge>
+              <span className="font-mono text-xs text-crit">{pair.reason}</span>
+            </div>
             {!pair.configured ? (
               <>
-                <div className="flex items-center gap-2">
-                  <Badge tone="warn">clé requise</Badge>
-                  <span className="text-fg">Brancher la clé Copernicus (gratuite) pour comparer</span>
-                </div>
+                <p className="text-xs text-fg">
+                  Seconde source : la clé Copernicus (gratuite), qui compose la mosaïque la moins
+                  nuageuse de chaque fenêtre.
+                </p>
                 <ol className="list-decimal space-y-1 pl-4 text-xs text-muted-foreground">
                   <li>
                     Compte gratuit sur dataspace.copernicus.eu, puis un client OAuth (Sentinel Hub &gt;
@@ -1354,12 +1360,7 @@ export function ChangeCompare() {
                   Lecture seule : le poste lit des images publiques, il ne commande aucun satellite.
                 </p>
               </>
-            ) : (
-              <div className="flex items-center gap-2">
-                <Badge tone="crit">indisponible</Badge>
-                <span className="font-mono text-xs text-crit">{pair.reason}</span>
-              </div>
-            )}
+            ) : null}
           </div>
         ) : null}
 
@@ -1368,16 +1369,14 @@ export function ChangeCompare() {
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <Badge tone="ok">ancien</Badge>
               <span className="text-muted-foreground">
-                {pair.before.from} → {pair.before.to}
+                {pair.before.detail ?? `${pair.before.from} → ${pair.before.to}`}
               </span>
               <span className="text-muted-foreground">·</span>
               <Badge tone="warn">récent</Badge>
               <span className="text-muted-foreground">
-                {pair.after.from} → {pair.after.to}
+                {pair.after.detail ?? `${pair.after.from} → ${pair.after.to}`}
               </span>
-              <span className="ml-auto text-muted-foreground">
-                ~{pair.mpp} m/px · composite moins nuageux ≤ 20 j
-              </span>
+              <span className="ml-auto text-muted-foreground">~{pair.mpp} m/px</span>
             </div>
 
             <div className="relative mx-auto aspect-square w-full max-w-[560px] select-none overflow-hidden rounded-md border border-border bg-bg">
@@ -1437,8 +1436,8 @@ export function ChangeCompare() {
             </div>
 
             <p className="border-t border-border pt-2 text-[11px] text-muted-foreground">
-              Sentinel-2 L2A · Copernicus · 10 m. Deux fenêtres datées, pas un « live ». Le calque
-              allume la différence entre les deux passages — ce n'est ni une détection d'objet, ni une
+              {pair.source} · 10 m. Deux passages datés, pas un « live ». Le calque allume la
+              différence entre les deux passages — ce n'est ni une détection d'objet, ni une
               identification. Réception / lecture seule.
             </p>
           </div>

@@ -13,6 +13,7 @@ import type {
   StyleSpecification,
 } from "maplibre-gl";
 import { nomCarre } from "@/lib/vigilair/carte-icones";
+import { ZOOM_SOUS_ARCHIVE } from "@/lib/vigilair/image-a-l-ecran";
 import { SAT_LAYERS, type SatLayer } from "@/lib/vigilair/sat";
 
 /** Seuils de zoom (tuiles de 512) : de près (≥ 13,5), veille (≥ 9), approche (≥ 7,5), large (< 4,5), monde (< 2). */
@@ -40,6 +41,9 @@ export const TAILLE_TUILE: Record<SatLayer, number> = {
   nv: 256,
   rel: 256,
 };
+
+/** La couche (et sa source) posée sous le visible, plafonnée au zoom 17 (voir ZOOM_SOUS_ARCHIVE). */
+export const SOUS_VISIBLE = "imagerie-vis-sous";
 
 /** Le niveau de tuile que MapLibre affiche à ce zoom pour cette couche. */
 export function niveauTuile(couche: SatLayer, zoom: number): number {
@@ -192,6 +196,14 @@ export function styleDeBase(
       maxzoom: ZOOM_MAX_COUCHE[l],
     };
   }
+  // Sous le visible, la même imagerie plafonnée au zoom 17, agrandie : on la voit là où l'archive
+  // n'a pas d'image plus fine (voir ZOOM_SOUS_ARCHIVE).
+  sources[SOUS_VISIBLE] = {
+    type: "raster",
+    tiles: [viaFile(modele("vis"))],
+    tileSize: TAILLE_TUILE.vis,
+    maxzoom: ZOOM_SOUS_ARCHIVE,
+  };
   for (const s of SOURCES_DONNEES) sources[s] = { type: "geojson", data: VIDE };
   return {
     version: 8,
@@ -202,6 +214,15 @@ export function styleDeBase(
         id: "mosaique",
         type: "raster",
         source: "mosaique",
+        layout: { visibility: couche === "vis" ? "visible" : "none" },
+        paint: { "raster-fade-duration": 0 },
+      },
+      {
+        id: SOUS_VISIBLE,
+        type: "raster",
+        source: SOUS_VISIBLE,
+        // Chargée seulement quand le visible demande des tuiles plus fines que le zoom 17.
+        minzoom: ZOOM_SOUS_ARCHIVE + 0.5 - Math.log2(512 / TAILLE_TUILE.vis),
         layout: { visibility: couche === "vis" ? "visible" : "none" },
         paint: { "raster-fade-duration": 0 },
       },

@@ -1506,8 +1506,9 @@ export const sentinelCheck = createServerFn({ method: "GET" })
   });
 
 /**
- * Comparateur avant/après d'un site minier : deux composites Sentinel-2 datés du même périmètre.
- * Réception seule. Renvoie la clé manquante honnêtement plutôt qu'une fausse image.
+ * Comparateur avant/après d'un site minier : deux passages Sentinel-2 datés du même périmètre
+ * (deux scènes publiques sans clé, deux composites Copernicus avec). Réception seule. Sans image,
+ * il dit pourquoi plutôt que d'en inventer une.
  */
 export const fetchChangePair = createServerFn({ method: "POST" })
   .middleware([authMiddleware])

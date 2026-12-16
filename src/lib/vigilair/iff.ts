@@ -80,9 +80,10 @@ export function siteRelevant(t: Track, poste: { lat: number; lon: number }): boo
 export function passesPaintFilter(t: Track, f: PaintFilter): boolean {
   if (t.idState === "perdu") return false;
   if (t.id === f.selectedId || t.locked) return true;
-  if (t.feed === "adsb") {
-    if (f.showLive === false) return false;
-  } else if (isFriend(t) && !f.showFriends) return false;
+  if (t.feed === "adsb" && f.showLive === false) return false;
+  // Les amis, quelle que soit leur source : le trafic ASECNA arrive par le 1090 en direct. Avant, la
+  // bascule « Amis » ne touchait que les pistes hors 1090, et ne masquait donc presque rien.
+  if (isFriend(t) && !f.showFriends) return false;
   if (f.declutter && !siteRelevant(t, f.poste ?? POSTE_PAR_DEFAUT)) return false;
   if (f.threatFloor !== "ALL") {
     if (threatRank(trackThreat(t)) < threatRank(f.threatFloor)) return false;
@@ -97,15 +98,10 @@ export function passesRailOrigin(
 ): boolean {
   const ami = isFriend(t);
   if (originFilter === "LIVE") return t.feed === "adsb";
-  if (originFilter === "AMI") return ami && t.feed !== "adsb";
-  if (t.feed === "adsb") {
-    return originFilter === "ALL";
-  }
-  if (ami) {
-    if (originFilter !== "ALL") return false;
-    if (!showFriends) return false;
-    return true;
-  }
+  // Le filtre « Ami » : tous les amis, 1090 en direct compris (le trafic ASECNA en vient).
+  if (originFilter === "AMI") return ami;
+  if (ami && !showFriends) return false;
+  if (t.feed === "adsb" || ami) return originFilter === "ALL";
   if (originFilter === "ALL") return true;
   if (originFilter === "XX") return t.origin === "XX" || t.origin === null;
   return t.origin === originFilter || t.origin === null;

@@ -8,12 +8,8 @@
  */
 
 import { droneDeclare } from "./drones-oaci.ts";
+import { isFriend } from "./friends.ts";
 import type { Threat, Track } from "./types";
-
-/** Ami par affiliation (trafic ASECNA, nos drones), distinct de l'origine constructeur. */
-function isFriend(t: Track): boolean {
-  return t.friendKind === "asecna" || t.friendKind === "drone";
-}
 
 /** Affiliation standard STANAG : la forme du cadre en dépend. */
 export type Affiliation = "ami" | "hostile" | "neutre" | "suspect" | "inconnu";

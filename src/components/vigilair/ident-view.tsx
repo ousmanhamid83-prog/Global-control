@@ -9,7 +9,7 @@ import {
   PLATFORM_BY_ID,
 } from "@/lib/vigilair/catalog";
 import { originTone } from "@/lib/vigilair/format";
-import { friendLabel, isFriend } from "@/lib/vigilair/friends";
+import { friendLabel, isCooperatif } from "@/lib/vigilair/friends";
 import { haversineKm } from "@/lib/vigilair/geo";
 import { positionAntenne } from "@/lib/vigilair/image-poste";
 import { iffModesLine } from "@/lib/vigilair/iff";
@@ -99,8 +99,10 @@ export function IdentView() {
                       {plat ? plat.name : classLabel(t.classGuess ?? "multirotor")}
                     </td>
                     <td className="px-2 py-2">
-                      {isFriend(t) && t.friendKind ? (
-                        <Badge tone="ok">{friendLabel(t.friendKind)}</Badge>
+                      {isCooperatif(t) && t.friendKind ? (
+                        <Badge tone={t.friendKind === "civil" ? "default" : "ok"}>
+                          {friendLabel(t.friendKind)}
+                        </Badge>
                       ) : (
                         <Badge tone={originTone(t.origin)}>
                           {t.origin ? originLabel(t.origin) : "—"}

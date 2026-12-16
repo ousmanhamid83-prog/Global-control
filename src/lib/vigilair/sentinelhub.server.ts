@@ -20,8 +20,6 @@ import {
   tuile3857,
 } from "../../../scripts/sentinel-rendu.mjs";
 
-const ORIGIN_3857 = 20037508.342789244;
-
 function creds(): { id: string; secret: string } | null {
   const id = env("AFRICONTROL_SENTINEL_ID");
   const secret = env("AFRICONTROL_SENTINEL_SECRET");
@@ -73,13 +71,6 @@ export async function sentinelCheck(): Promise<{ configured: boolean; ok: boolea
   } catch (e) {
     return { configured: true, ok: false, error: e instanceof Error ? e.message : "échec" };
   }
-}
-
-/** Lon/lat (WGS84) → mètres Web Mercator (EPSG:3857). */
-function lonLatTo3857(lon: number, lat: number): [number, number] {
-  const x = (lon / 180) * ORIGIN_3857;
-  const y = (Math.log(Math.tan(((90 + lat) * Math.PI) / 360)) / Math.PI) * ORIGIN_3857;
-  return [x, y];
 }
 
 const WINDOW_DAYS = 20;
@@ -145,12 +136,25 @@ export async function sentinelTile(z: number, x: number, y: number): Promise<S2T
   };
 }
 
-/** Jours de décalage de la fenêtre « ancienne » pour la comparaison avant/après. */
-const CHANGE_GAP_DAYS = 45;
-
-export type ChangeScene = { dataUrl: string; from: string; to: string; label: string };
+/** Une image du comparateur : sa fenêtre de dates, et, pour une scène seule, sa prise exacte. */
+export type ChangeScene = {
+  dataUrl: string;
+  from: string;
+  to: string;
+  label: string;
+  detail?: string;
+};
 export type ChangePair =
-  | { ok: true; site: string; mpp: number; px: number; before: ChangeScene; after: ChangeScene }
+  | {
+      ok: true;
+      site: string;
+      mpp: number;
+      px: number;
+      /** D'où viennent les deux images, et comment elles sont faites. */
+      source: string;
+      before: ChangeScene;
+      after: ChangeScene;
+    }
   | { ok: false; configured: boolean; reason: string };
 
 function fmtDay(d: Date): string {
@@ -160,22 +164,24 @@ function fmtDay(d: Date): string {
 /**
  * Comparateur avant/après d'un périmètre (site minier). Deux composites Sentinel-2 datés du MÊME
  * cadre : « récent » (20 derniers jours) et « ancien » (fenêtre de 20 j finissant il y a ~45 j).
+ * Sans clé, deux scènes publiques datées sur le même cadre (sentinel-public.server.ts).
  * Réception / lecture seule : le poste lit des images publiques, il ne commande aucun satellite.
  * 10 m : on lit une piste nouvelle, un bâtiment, un engin apparu — pas une voiture ni une identité.
  */
 export async function sentinelChangePair(lat: number, lon: number, radiusKm: number): Promise<ChangePair> {
-  if (!sentinelConfigured()) return { ok: false, configured: false, reason: "clé requise" };
-  const PX = 640;
-  // Emprise carrée centrée sur le site, bornée à 2–8 km de rayon pour garder du 10–25 m/px lisible.
-  const rKm = Math.min(Math.max(radiusKm, 2), 8);
-  const [cx, cy] = lonLatTo3857(lon, lat);
-  const half = rKm * 1000; // mètres (Mercator ; distorsion faible aux latitudes basses d'Afrique)
-  const bbox: [number, number, number, number] = [cx - half, cy - half, cx + half, cy + half];
-  const mpp = Math.round((2 * half) / PX);
+  if (!sentinelConfigured()) {
+    // Sans clé : deux scènes publiques datées (Planetary Computer), sur le même cadre.
+    const { paireSentinelPublique } = await import("./sentinel-public.server");
+    return paireSentinelPublique(lat, lon, radiusKm);
+  }
+  // Le même cadre que sans clé : rayon borné à 2–8 km, vrai au sol à toutes les latitudes.
+  const { cadrePaire, fenetresPaire, PX_PAIRE: PX } = await import("./sentinel-public");
+  const { bbox, mpp } = cadrePaire(lat, lon, radiusKm);
   const now = new Date();
-  const aFrom = new Date(now.getTime() - WINDOW_DAYS * 86_400_000);
-  const bTo = new Date(now.getTime() - CHANGE_GAP_DAYS * 86_400_000);
-  const bFrom = new Date(bTo.getTime() - WINDOW_DAYS * 86_400_000);
+  const f = fenetresPaire(now.getTime());
+  const aFrom = new Date(f.recent[0]);
+  const bFrom = new Date(f.ancien[0]);
+  const bTo = new Date(f.ancien[1]);
   let afterBuf: Uint8Array | null;
   let beforeBuf: Uint8Array | null;
   try {
@@ -193,6 +199,7 @@ export async function sentinelChangePair(lat: number, lon: number, radiusKm: num
     site: `${lat.toFixed(4)}, ${lon.toFixed(4)}`,
     mpp,
     px: PX,
+    source: `Sentinel-2 L2A · Copernicus · composite moins nuageux ≤ ${WINDOW_DAYS} j par fenêtre`,
     before: { dataUrl: toUrl(beforeBuf), from: fmtDay(bFrom), to: fmtDay(bTo), label: "ancien" },
     after: { dataUrl: toUrl(afterBuf), from: fmtDay(aFrom), to: fmtDay(now), label: "récent" },
   };

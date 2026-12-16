@@ -17,6 +17,38 @@ export type DateArchive = { date: string | null; res: number | null; fournisseur
 /** Ce qu'on sait de la date de l'archive au centre : lue, en cours de lecture, ou inconnue. */
 export type ArchiveAuCentre = DateArchive | "lecture" | null;
 
+/**
+ * Le zoom jusqu'où l'archive Esri a une image partout où on l'a mesurée. Au-delà, elle a des trous :
+ * mesuré le 16 décembre 2026 sur les tuiles du poste, rien aux zooms 18 et 19 à Abéché,
+ * Faya-Largeau, Komé, Mongo, Moundou, Zouar et au-dessus du golfe Persique, le zoom 17 partout ;
+ * N'Djamena et Niamey ont le 19. La carte pose donc sous le visible la même imagerie plafonnée à ce
+ * zoom, qu'elle agrandit : là où la tuile fine est vide, c'est elle qu'on voit. Avant, la vue
+ * « ident » (zoom 19), celle qu'ouvre chaque capture, était vide sur presque tout le Tchad.
+ */
+export const ZOOM_SOUS_ARCHIVE = 17;
+
+const SANS_IMAGE = /^(EMPTY|INJOIGNABLE)$/;
+const sansImage = (p: Provenance | undefined) => !p || SANS_IMAGE.test(p.via.replace(/^HIT:/, ""));
+
+/**
+ * La tuile du visible dont l'image se voit vraiment en (z, x, y) : elle-même ; ou, quand elle est
+ * vide ou pas encore reçue au-delà du zoom 17, son ancêtre du zoom 17, que la carte agrandit
+ * dessous, s'il a une image. Le crédit et le pas au sol se lisent sur celle-là.
+ */
+export function tuileMontree(
+  z: number,
+  x: number,
+  y: number,
+  lire: (cle: string) => Provenance | undefined,
+): { z: number; x: number; y: number; p: Provenance | undefined } {
+  const p = lire(`vis/${z}/${x}/${y}`);
+  if (z <= ZOOM_SOUS_ARCHIVE || !sansImage(p)) return { z, x, y, p };
+  const f = 2 ** (z - ZOOM_SOUS_ARCHIVE);
+  const [xm, ym] = [Math.floor(x / f), Math.floor(y / f)];
+  const pm = lire(`vis/${ZOOM_SOUS_ARCHIVE}/${xm}/${ym}`);
+  return sansImage(pm) ? { z, x, y, p } : { z: ZOOM_SOUS_ARCHIVE, x: xm, y: ym, p: pm };
+}
+
 /** La clé d'une tuile, sans le seau de fraîcheur : « couche/z/x/y ». */
 export function cleProvenance(url: string): string | null {
   const q = url.split("?")[1];
@@ -89,6 +121,9 @@ const NOMS: Record<string, string> = {
   "MODIS-AQUA": "MODIS Aqua",
   ESRI: "archive Esri",
   CLARITY: "archive Esri Clarity",
+  S2PUB: "Sentinel-2",
+  S2LIVE: "Sentinel-2 Copernicus, mosaïque la moins nuageuse des 20 derniers jours",
+  S2LOCAL: "mosaïque Sentinel-2 locale, hors ligne, non datée",
 };
 
 /** Les satellites polaires : l'heure de leur passage est estimée (image-du-jour), pas lue. */
@@ -152,6 +187,8 @@ export function resumeImagerie(
         return `${nom} prise le ${dateJour(archive.date)} au centre (${quand}${res})${part}`;
       }
       const t = groupes.get(via) ?? [];
+      // Ces deux-là disent leur date dans leur nom (une fenêtre, ou aucune).
+      if (via === "S2LIVE" || via === "S2LOCAL") return `${nom}${part}`;
       if (!t.length) return `${nom}, sans date${part}`;
       if (POLAIRE.test(via)) return `${nom}, ${passages(t, maintenant)}${part}`;
       const recent = Math.max(...t);
@@ -178,6 +215,9 @@ const NATIF_VIS_M: Record<string, number> = {
   "VIIRS-NOAA20": 375,
   "VIIRS-NOAA21": 375,
   "MODIS-AQUA": 250,
+  S2PUB: 10,
+  S2LIVE: 10,
+  S2LOCAL: 10,
 };
 
 /**
@@ -203,4 +243,16 @@ export function pasAuSol(
           ? 1000
           : 0;
   return Math.max(tuileM, natif);
+}
+
+/**
+ * L'âge en minutes de l'image d'une tuile, d'après sa prise ; null si elle n'a pas d'image datée à
+ * l'heure près (vide, injoignable, archive). C'est ce que lit la règle « Photo ≤ 60 min ».
+ */
+export function ageImageMin(p: Provenance | null | undefined, maintenant: number): number | null {
+  if (!p) return null;
+  const via = p.via.replace(/^HIT:/, "");
+  if (via === "EMPTY" || via === "INJOIGNABLE" || via === "ESRI" || via === "CLARITY") return null;
+  const t = Date.parse(p.prise);
+  return Number.isFinite(t) ? Math.max(0, Math.round((maintenant - t) / 60_000)) : null;
 }

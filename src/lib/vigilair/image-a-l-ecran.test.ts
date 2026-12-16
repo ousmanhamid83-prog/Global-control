@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ageLibelle, cleProvenance, pasAuSol, resumeImagerie } from "./image-a-l-ecran.ts";
+import {
+  ageImageMin,
+  ageLibelle,
+  cleProvenance,
+  pasAuSol,
+  resumeImagerie,
+  tuileMontree,
+  ZOOM_SOUS_ARCHIVE,
+} from "./image-a-l-ecran.ts";
 
 // Le 5 décembre 2026 à 22 h 20 UTC, et des en-têtes réellement servis par le poste ce soir-là.
 const SOIR = Date.parse("2026-12-05T22:20:00Z");
@@ -199,7 +207,93 @@ describe("ce que montre la carte, dit par ses tuiles", () => {
     assert.equal(pasAuSol("MODIS-AQUA", 200, true, null), 250);
     assert.equal(pasAuSol("GEO", 596, true, null), 1000);
     // Une source sans résolution connue, ou pas encore reçue aux zooms de l'archive : la tuile.
-    assert.equal(pasAuSol("S2LIVE", 0.5, false, null), 0.5);
+    assert.equal(pasAuSol("SOURCE-INCONNUE", 0.5, false, null), 0.5);
+    assert.equal(pasAuSol("S2LIVE", 0.5, false, null), 10);
     assert.equal(pasAuSol(undefined, 0.6, false, null), 0.6);
+  });
+
+  it("l'âge de l'image d'une tuile, pour la règle « Photo ≤ 60 min » : seulement une prise datée", () => {
+    assert.equal(ageImageMin({ via: "GEO", prise: "2026-12-05T22:00:00Z" }, SOIR), 20);
+    assert.equal(
+      ageImageMin({ via: "HIT:VIIRS-NOAA20", prise: "2026-12-05T12:20:00Z" }, SOIR),
+      600,
+    );
+    // Pas d'image, une archive (des années), une heure illisible, rien reçu : pas d'âge.
+    for (const via of ["EMPTY", "INJOIGNABLE", "ESRI", "HIT:CLARITY"]) {
+      assert.equal(ageImageMin({ via, prise: "2026-12-05T22:00:00Z" }, SOIR), null, via);
+    }
+    assert.equal(ageImageMin({ via: "GEO", prise: "mosaic" }, SOIR), null);
+    assert.equal(ageImageMin(null, SOIR), null);
+    // Une prise annoncée dans le futur (horloges décalées) : 0, jamais un âge négatif.
+    assert.equal(ageImageMin({ via: "GEO", prise: "2026-12-05T22:25:00Z" }, SOIR), 0);
+  });
+
+  it("Sentinel-2 sans clé : chaque tuile datée de sa scène ; avec clé ou hors ligne, dit tel quel", () => {
+    const M = Date.parse("2026-12-16T12:00:00Z");
+    const s2 = (prise: string) => ({ via: "S2PUB", prise });
+    assert.equal(
+      resumeImagerie([s2("2026-12-13T09:23:19Z"), s2("2026-12-13T09:23:19Z")], M, null),
+      "Image à l'écran : Sentinel-2, prise le 13 déc. 9 h 23 UTC (il y a 3 jours)",
+    );
+    assert.equal(
+      resumeImagerie([s2("2026-12-03T09:22:59Z"), s2("2026-12-13T09:23:19Z")], M, null),
+      "Image à l'écran : Sentinel-2, prises du 3 déc. 9 h 22 UTC au 13 déc. 9 h 23 UTC (il y a 3 jours)",
+    );
+    assert.equal(
+      resumeImagerie([{ via: "S2LIVE", prise: "Sentinel-2 L2A · Copernicus" }], M, null),
+      "Image à l'écran : Sentinel-2 Copernicus, mosaïque la moins nuageuse des 20 derniers jours",
+    );
+    assert.equal(
+      resumeImagerie([{ via: "HIT:S2LOCAL", prise: "mosaïque embarquée (hors ligne)" }], M, null),
+      "Image à l'écran : mosaïque Sentinel-2 locale, hors ligne, non datée",
+    );
+    // 10 m natifs : au zoom 15 (4,8 m) l'écran dit 10 m, au zoom 13 (19 m) le pas de la tuile.
+    assert.equal(pasAuSol("S2PUB", 4.8, false, null), 10);
+    assert.equal(pasAuSol("S2PUB", 19, false, null), 19);
+  });
+
+  it("sous un trou de l'archive au-delà du zoom 17, la tuile vue est celle du zoom 17, agrandie", () => {
+    // Abéché, mesuré le 16 décembre 2026 : l'archive Esri au zoom 17, rien aux zooms 18 et 19.
+    const servies = new Map<string, { via: string; prise: string }>([
+      ["vis/19/292483/241805", { via: "EMPTY", prise: "" }],
+      ["vis/18/146241/120902", { via: "HIT:EMPTY", prise: "" }],
+      ["vis/17/73120/60451", { via: "ESRI", prise: "mosaic" }],
+      ["vis/19/100/100", { via: "ESRI", prise: "mosaic" }],
+      ["vis/19/8/8", { via: "INJOIGNABLE", prise: "" }],
+      ["vis/17/2/2", { via: "EMPTY", prise: "" }],
+    ]);
+    const lire = (cle: string) => servies.get(cle);
+    assert.equal(ZOOM_SOUS_ARCHIVE, 17);
+    assert.deepEqual(tuileMontree(19, 292483, 241805, lire), {
+      z: 17,
+      x: 73120,
+      y: 60451,
+      p: { via: "ESRI", prise: "mosaic" },
+    });
+    assert.deepEqual(tuileMontree(18, 146241, 120902, lire).z, 17);
+    // Une fille pas encore reçue : ce qu'on voit déjà, c'est la mère agrandie dessous.
+    assert.deepEqual(tuileMontree(19, 292482, 241804, lire).z, 17);
+    // Une fille qui a son image : elle-même.
+    assert.deepEqual(tuileMontree(19, 100, 100, lire), {
+      z: 19,
+      x: 100,
+      y: 100,
+      p: { via: "ESRI", prise: "mosaic" },
+    });
+    // La mère vide aussi : rien à agrandir, la fille reste dite sans image.
+    assert.deepEqual(tuileMontree(19, 8, 8, lire), {
+      z: 19,
+      x: 8,
+      y: 8,
+      p: { via: "INJOIGNABLE", prise: "" },
+    });
+    // Au zoom 17 et en dessous, la carte ne pose pas de mère : la tuile, telle quelle.
+    assert.deepEqual(tuileMontree(17, 2, 2, lire), {
+      z: 17,
+      x: 2,
+      y: 2,
+      p: { via: "EMPTY", prise: "" },
+    });
+    assert.deepEqual(tuileMontree(12, 5, 5, lire), { z: 12, x: 5, y: 5, p: undefined });
   });
 });

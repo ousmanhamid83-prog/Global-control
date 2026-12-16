@@ -33,6 +33,16 @@ export function formatWatHm(ms: number): string {
   });
 }
 
+/**
+ * L'heure du poste (heure de N'Djamena, celle de l'horloge du bandeau), en heures décimales :
+ * 21,5 pour 21 h 30. Les fenêtres horaires réglées par le chef se lisent à cette heure-là, pas à
+ * celle du PC qui affiche la console.
+ */
+export function heurePoste(ms: number): number {
+  const [h = 0, m = 0] = formatWatHm(ms).split(":").map(Number);
+  return (h % 24) + m / 60;
+}
+
 /** Niveau de vol : altitude / 100 ft. 1 FL = 30,48 m. */
 export function altToFl(altM: number): number {
   return Math.max(0, altM / 30.48);

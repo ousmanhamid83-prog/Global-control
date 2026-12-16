@@ -24,6 +24,7 @@ import { Route as SentinelleRouteImport } from './routes/sentinelle'
 import { Route as TableauRouteImport } from './routes/tableau'
 import { Route as ZonesRouteImport } from './routes/zones'
 import { Route as ApiCapteurSolRouteImport } from './routes/api/capteur-sol'
+import { Route as ApiImageDuCentreRouteImport } from './routes/api/image-du-centre'
 import { Route as ApiImagerieDateRouteImport } from './routes/api/imagerie-date'
 import { Route as ApiMosaiqueRouteImport } from './routes/api/mosaique'
 import { Route as ApiMosaiqueCouvertureRouteImport } from './routes/api/mosaique-couverture'
@@ -107,6 +108,11 @@ const ApiCapteurSolRoute = ApiCapteurSolRouteImport.update({
   path: '/api/capteur-sol',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiImageDuCentreRoute = ApiImageDuCentreRouteImport.update({
+  id: '/api/image-du-centre',
+  path: '/api/image-du-centre',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiImagerieDateRoute = ApiImagerieDateRouteImport.update({
   id: '/api/imagerie-date',
   path: '/api/imagerie-date',
@@ -159,6 +165,7 @@ export interface FileRoutesByFullPath {
   '/tableau': typeof TableauRoute
   '/zones': typeof ZonesRoute
   '/api/capteur-sol': typeof ApiCapteurSolRoute
+  '/api/image-du-centre': typeof ApiImageDuCentreRoute
   '/api/imagerie-date': typeof ApiImagerieDateRoute
   '/api/mosaique': typeof ApiMosaiqueRoute
   '/api/mosaique-couverture': typeof ApiMosaiqueCouvertureRoute
@@ -183,6 +190,7 @@ export interface FileRoutesByTo {
   '/tableau': typeof TableauRoute
   '/zones': typeof ZonesRoute
   '/api/capteur-sol': typeof ApiCapteurSolRoute
+  '/api/image-du-centre': typeof ApiImageDuCentreRoute
   '/api/imagerie-date': typeof ApiImagerieDateRoute
   '/api/mosaique': typeof ApiMosaiqueRoute
   '/api/mosaique-couverture': typeof ApiMosaiqueCouvertureRoute
@@ -208,6 +216,7 @@ export interface FileRoutesById {
   '/tableau': typeof TableauRoute
   '/zones': typeof ZonesRoute
   '/api/capteur-sol': typeof ApiCapteurSolRoute
+  '/api/image-du-centre': typeof ApiImageDuCentreRoute
   '/api/imagerie-date': typeof ApiImagerieDateRoute
   '/api/mosaique': typeof ApiMosaiqueRoute
   '/api/mosaique-couverture': typeof ApiMosaiqueCouvertureRoute
@@ -234,6 +243,7 @@ export interface FileRouteTypes {
     | '/tableau'
     | '/zones'
     | '/api/capteur-sol'
+    | '/api/image-du-centre'
     | '/api/imagerie-date'
     | '/api/mosaique'
     | '/api/mosaique-couverture'
@@ -258,6 +268,7 @@ export interface FileRouteTypes {
     | '/tableau'
     | '/zones'
     | '/api/capteur-sol'
+    | '/api/image-du-centre'
     | '/api/imagerie-date'
     | '/api/mosaique'
     | '/api/mosaique-couverture'
@@ -282,6 +293,7 @@ export interface FileRouteTypes {
     | '/tableau'
     | '/zones'
     | '/api/capteur-sol'
+    | '/api/image-du-centre'
     | '/api/imagerie-date'
     | '/api/mosaique'
     | '/api/mosaique-couverture'
@@ -307,6 +319,7 @@ export interface RootRouteChildren {
   TableauRoute: typeof TableauRoute
   ZonesRoute: typeof ZonesRoute
   ApiCapteurSolRoute: typeof ApiCapteurSolRoute
+  ApiImageDuCentreRoute: typeof ApiImageDuCentreRoute
   ApiImagerieDateRoute: typeof ApiImagerieDateRoute
   ApiMosaiqueRoute: typeof ApiMosaiqueRoute
   ApiMosaiqueCouvertureRoute: typeof ApiMosaiqueCouvertureRoute
@@ -423,6 +436,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiCapteurSolRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/image-du-centre': {
+      id: '/api/image-du-centre'
+      path: '/api/image-du-centre'
+      fullPath: '/api/image-du-centre'
+      preLoaderRoute: typeof ApiImageDuCentreRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/imagerie-date': {
       id: '/api/imagerie-date'
       path: '/api/imagerie-date'
@@ -491,6 +511,7 @@ const rootRouteChildren: RootRouteChildren = {
   TableauRoute: TableauRoute,
   ZonesRoute: ZonesRoute,
   ApiCapteurSolRoute: ApiCapteurSolRoute,
+  ApiImageDuCentreRoute: ApiImageDuCentreRoute,
   ApiImagerieDateRoute: ApiImagerieDateRoute,
   ApiMosaiqueRoute: ApiMosaiqueRoute,
   ApiMosaiqueCouvertureRoute: ApiMosaiqueCouvertureRoute,

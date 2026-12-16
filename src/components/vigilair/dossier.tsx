@@ -11,7 +11,7 @@ import { methodBlurb } from "@/lib/vigilair/engine";
 import { getEvidencePdf } from "@/lib/vigilair/evidence-store";
 import { formatCoord } from "@/lib/vigilair/geo";
 import { formatHash, originTone, threatTone } from "@/lib/vigilair/format";
-import { friendBlurb, friendLabel, isFriend } from "@/lib/vigilair/friends";
+import { friendBlurb, friendLabel, isCooperatif } from "@/lib/vigilair/friends";
 import { iffModeRows } from "@/lib/vigilair/iff";
 import { surveillanceLabel } from "@/lib/vigilair/mode-s";
 import type { Track } from "@/lib/vigilair/types";
@@ -74,7 +74,7 @@ export function Dossier() {
   const pendingFile = Boolean(already?.pending);
   const alreadyFiled = sealed || pendingFile;
   const canFile = (track.idState === "confirme" || track.idState === "candidat") && Boolean(plat);
-  const ami = isFriend(track);
+  const ami = isCooperatif(track);
   const modes = track.iff ? iffModeRows(track.iff) : [];
 
   return (
@@ -148,7 +148,7 @@ export function Dossier() {
             {ami && track.friendKind ? (
               <Badge tone={track.friendKind === "civil" ? "default" : "ok"}>{track.friendKind === "civil" ? "CIVIL" : `AMI ${friendLabel(track.friendKind)}`}</Badge>
             ) : null}
-            <Badge tone={ami ? "ok" : originTone(track.origin)}>
+            <Badge tone={ami ? (track.friendKind === "civil" ? "default" : "ok") : originTone(track.origin)}>
               {track.origin ? originLabel(track.origin) : "Origine indéterminée"}
               {ami ? " · constructeur" : ""}
             </Badge>
@@ -279,7 +279,9 @@ export function Dossier() {
             </h3>
             <p className="text-sm text-muted-foreground">{plat.notes}</p>
             {ami && track.friendKind ? (
-              <p className="text-xs text-ok">{friendBlurb(track.friendKind)}</p>
+              <p className={track.friendKind === "civil" ? "text-xs text-muted-foreground" : "text-xs text-ok"}>
+                {friendBlurb(track.friendKind)}
+              </p>
             ) : null}
             <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
               <Item label="Rôle" value={roleLabel(plat.role)} />

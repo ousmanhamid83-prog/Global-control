@@ -93,7 +93,8 @@ export function WorldPhenomPanel() {
           </ul>
         )}
         <p className="border-t border-border px-4 py-2 text-[11px] text-muted-foreground">
-          Capture = imagerie réelle de la zone (Sentinel-2 10 m si clé, sinon IR/Esri). Réception seule.
+          Capture = la carte se pose sur la zone (vue ident, couche visible) ; la ligne d'imagerie dit la
+          source et la date de prise. Réception seule.
         </p>
       </aside>
     </div>

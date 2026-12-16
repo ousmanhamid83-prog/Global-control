@@ -1,5 +1,5 @@
 import { PLATFORM_BY_ID, threatRank } from "./catalog";
-import { isFriend } from "./friends";
+import { isCooperatif } from "./friends";
 import { detectRaids } from "./raid";
 import type { DefensePosture, Threat, Track } from "./types";
 
@@ -24,7 +24,7 @@ export function computePosture(tracks: Track[]): {
   reason: string;
   recs: string[];
 } {
-  const live = tracks.filter((t) => t.idState !== "perdu" && !isFriend(t));
+  const live = tracks.filter((t) => t.idState !== "perdu" && !isCooperatif(t));
   let worst: Track | null = null;
   for (const t of live) {
     const th = threatOf(t);

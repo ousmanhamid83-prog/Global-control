@@ -1,6 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { affiliationOf } from "./app6.ts";
+import { isCooperatif, isFriend } from "./friends.ts";
+import { liveAcToTrack, type LiveAc } from "./live-adsb.ts";
 import type { Track } from "./types.ts";
 
 const FAIBLE = "faible" as const;
@@ -68,3 +70,59 @@ describe("affiliation APP-6", () => {
     assert.equal(affiliationOf(t, FAIBLE).affiliation, "neutre");
   });
 });
+
+/** Un avion entendu en 1090, tel que l'agrégateur le rend (valeurs d'un A320 réel au FL350). */
+function avion(over: Partial<LiveAc> = {}): LiveAc {
+  return {
+    hex: "3c6444",
+    flight: "DLH570",
+    flightTx: true,
+    messages: 40,
+    lat: 12.2,
+    lon: 15.1,
+    altM: 10668,
+    gsKmh: 820,
+    track: 180,
+    climbMs: 0,
+    squawk: "2000",
+    icaoType: "A20N",
+    reg: null,
+    rssi: -12,
+    emergency: null,
+    seenS: 3,
+    onGround: false,
+    category: "A3",
+    nic: 8,
+    nacp: 9,
+    sil: null,
+    military: false,
+    posSource: "adsb",
+    rcM: null,
+    ...over,
+  };
+}
+
+describe("ami, coopératif, inconnu : ce que le 1090 dit d'un avion", () => {
+  const T = Date.UTC(2026, 11, 6, 11, 40);
+
+  it("un avion de ligne au-dessus du Tchad est ASECNA, ami ; au-dessus de Paris, civil neutre", () => {
+    const tchad = liveAcToTrack(avion(), T);
+    assert.equal(tchad.friendKind, "asecna");
+    assert.equal(isFriend(tchad), true);
+    assert.equal(affiliationOf(tchad, FAIBLE).affiliation, "ami");
+    const paris = liveAcToTrack(avion({ lat: 48.86, lon: 2.35 }), T);
+    assert.equal(paris.friendKind, "civil");
+    assert.equal(isFriend(paris), false);
+    assert.equal(isCooperatif(paris), true);
+    assert.notEqual(affiliationOf(paris, FAIBLE).affiliation, "ami");
+  });
+
+  it("un militaire au-dessus du Tchad n'est pas ASECNA : il reste inconnu, à identifier", () => {
+    const mil = liveAcToTrack(avion({ hex: "ae1234", flight: "RCH123", military: true }), T);
+    assert.equal(mil.friendKind, undefined);
+    assert.equal(isFriend(mil), false);
+    assert.equal(isCooperatif(mil), false);
+    assert.equal(affiliationOf(mil, FAIBLE).affiliation, "inconnu");
+  });
+});
+

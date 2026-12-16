@@ -24,6 +24,7 @@ import {
 import { takeRelearn } from "@/lib/vigilair/tamper-relearn";
 import { confirmedTracks, detectOcclusions, isStationary, stepTracker, type Track2D } from "@/lib/vigilair/track2d";
 import { inArmWindow, pointInPolygon } from "@/lib/vigilair/zones2d";
+import { heurePoste } from "@/lib/vigilair/format";
 import { fetchChangePair } from "@/lib/vigilair/live-feeds";
 import { fetchDroneFrame } from "@/lib/vigilair/drones-api";
 import { chargerImage } from "@/lib/vigilair/drones-dessin";
@@ -535,9 +536,10 @@ function DroneWatch() {
 
         // ARMEMENT DE NUIT : hors de la fenêtre horaire, on continue à suivre et journaliser, mais on
         // N'ALERTE PAS. La règle PROPRE à la source (par emplacement) l'emporte sur le réglage global.
-        const nowD = new Date();
+        // L'heure du POSTE (celle du bandeau), pas celle du PC : un PC réglé en UTC décalait la
+        // fenêtre d'une heure.
         const rule = sourceArmRule(drone, { nightOnly, from: armFrom, to: armTo });
-        const armedTime = !rule.nightOnly || inArmWindow(nowD.getHours() + nowD.getMinutes() / 60, rule.from, rule.to);
+        const armedTime = !rule.nightOnly || inArmWindow(heurePoste(Date.now()), rule.from, rule.to);
         if (armedTime && (pct >= threshold || confirmed.length > 0)) {
           const last = lastAlert.current.get(drone.id) ?? 0;
           if (Date.now() - last > 10 * 60 * 1000) {
@@ -622,7 +624,7 @@ function SensorWatch() {
   return null;
 }
 
-/** Scanne un site : % du cadre qui a changé entre deux passages Sentinel-2. null si clé absente / échec. */
+/** Scanne un site : % du cadre qui a changé entre deux passages Sentinel-2. null si pas de paire. */
 async function scanSiteChange(lat: number, lon: number, radiusKm: number): Promise<number | null> {
   const pair = await fetchChangePair({ data: { lat, lon, radiusKm } });
   if (!pair.ok) return null;
@@ -645,7 +647,7 @@ async function scanSiteChange(lat: number, lon: number, radiusKm: number): Promi
 /**
  * Surveillance CHANGEMENT auto : passe en revue les sites (miniers + ajoutés), un par tick, compare
  * seul les deux passages Sentinel-2 et SONNE si la zone a bougé au-delà du seuil. Détection de
- * CHANGEMENT, pas d'objet ni d'identité. Nécessite la clé Copernicus ; sinon le scan ne renvoie rien.
+ * CHANGEMENT, pas d'objet ni d'identité. Sans clé Copernicus : deux scènes publiques datées.
  */
 function ChangeWatch() {
   const on = useVigilair((s) => s.changeWatch);

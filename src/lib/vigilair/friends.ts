@@ -1,13 +1,24 @@
-/** Affiliation des pistes RÉELLES : trafic coopératif (ASECNA, civil) et nos drones. */
+/** Affiliation des pistes RÉELLES : nos drones, le trafic ASECNA du théâtre, le civil coopératif. */
 import type { FriendKind, Track } from "./types";
 
 /**
- * Trafic coopératif : ce n'est pas une piste C-UAS (posture, raids, bulles l'ignorent). Inclut le
- * trafic civil hors zone ASECNA, qui n'est pas « ami » pour autant. Aucune piste n'est dite FATL :
- * le poste ne lit pas l'IFF militaire (les fiches FATL du catalogue restent des fiches).
+ * AMI au sens APP-6 : le trafic ASECNA du théâtre et nos drones confirmés par le chef. Le cadre vert
+ * de la carte, la bascule « Amis », le filtre « Ami » et le compte du bandeau disent tous cette même
+ * chose. Aucune piste n'est dite FATL : le poste ne lit pas l'IFF militaire (les fiches FATL du
+ * catalogue restent des fiches).
  */
 export function isFriend(t: { friendKind?: FriendKind | null }): boolean {
-  return t.friendKind === "asecna" || t.friendKind === "civil" || t.friendKind === "drone";
+  return t.friendKind === "asecna" || t.friendKind === "drone";
+}
+
+/**
+ * Trafic COOPÉRATIF : il se déclare en clair (ASECNA, civil hors du théâtre, nos drones). Ce n'est
+ * pas une piste C-UAS : la posture, les raids et les bulles l'ignorent. Le civil y est NEUTRE, pas
+ * ami. Avant, les deux notions portaient le même nom, avec deux définitions dans le code : le civil
+ * était « ami » pour les filtres et « neutre » pour le cadre APP-6.
+ */
+export function isCooperatif(t: { friendKind?: FriendKind | null }): boolean {
+  return isFriend(t) || t.friendKind === "civil";
 }
 
 export function friendLabel(kind: FriendKind): string {

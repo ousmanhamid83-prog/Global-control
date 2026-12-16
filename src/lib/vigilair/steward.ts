@@ -5,13 +5,14 @@ export const STEWARD_PARAMS = [
     id: "photo",
     group: "Image",
     label: "Photo ≤ 60 min",
-    detail: "Passe en IR si la scène dépasse 60 min, puis revient au visible.",
+    detail:
+      "Vue large : passe en IR quand l'image visible au centre a plus de 60 min (la nuit, l'image du jour), revient au visible avec l'image de l'heure.",
   },
   {
     id: "affinage",
     group: "Image",
     label: "Affinage",
-    detail: "Contraste et lissage de la photo Meteosat.",
+    detail: "Contraste et saturation de l'imagerie visible.",
   },
   {
     id: "relief",
@@ -29,7 +30,7 @@ export const STEWARD_PARAMS = [
     id: "vis",
     group: "Image",
     label: "Visible",
-    detail: "Couche photo Meteosat.",
+    detail: "Couche visible : l'image de l'heure, celle du jour la nuit, l'archive datée de près.",
   },
   {
     id: "ir",
@@ -160,13 +161,6 @@ export type StewardAct =
 
 const WEEK_MS = 6 * 24 * 60 * 60 * 1000;
 
-function ageMin(iso: string | null, now: number): number | null {
-  if (!iso) return null;
-  const t = Date.parse(iso);
-  if (!Number.isFinite(t)) return null;
-  return Math.max(0, Math.round((now - t) / 60000));
-}
-
 export function weeklyDue(opts: {
   now: number;
   weeklyDay: number;
@@ -179,9 +173,16 @@ export function weeklyDue(opts: {
 }
 
 /** Décisions sûres. Aucune émission, aucun acquittement, aucun personnel. */
+/**
+ * L'image visible au centre de la vue, telle que la règle « Photo ≤ 60 min » la lit : en vue
+ * large, son âge en minutes (null : pas d'image) ; en vue fine, l'archive datée, où l'IR à 2 km ne
+ * montrerait rien ; null tout court : pas encore lue, la règle attend.
+ */
+export type PhotoCentre = { vue: "large"; ageMin: number | null } | { vue: "fine" } | null;
+
 export function planSteward(opts: {
   now: number;
-  visAt: string | null;
+  photo: PhotoCentre;
   satLayer: SatLayer;
   heldIr: boolean;
   firms: number;
@@ -192,23 +193,29 @@ export function planSteward(opts: {
   lastWeeklyAt: number;
 }): StewardAct[] {
   const acts: StewardAct[] = [];
-  const age = ageMin(opts.visAt, opts.now);
-  if (opts.flags.photo && opts.satLayer === "vis" && (age == null || age > 60)) {
-    acts.push({
-      id: "vis-ir",
-      text: "Photo absente ou plus vieille que 60 min. Passage en IR 10.5.",
-    });
-  } else if (
+  const p = opts.photo;
+  if (
     opts.flags.photo &&
-    opts.heldIr &&
-    opts.satLayer === "ir" &&
-    age != null &&
-    age <= 45
+    opts.satLayer === "vis" &&
+    p?.vue === "large" &&
+    (p.ageMin == null || p.ageMin > 60)
   ) {
     acts.push({
-      id: "ir-vis",
-      text: `Photo revenue, ${age} min. Retour au visible.`,
+      id: "vis-ir",
+      text:
+        p.ageMin == null
+          ? "Pas d'image visible au centre. Passage en IR 10.5."
+          : `Image visible au centre de ${p.ageMin} min, plus de 60. Passage en IR 10.5.`,
     });
+  } else if (opts.flags.photo && opts.heldIr && opts.satLayer === "ir" && p) {
+    if (p.vue === "fine") {
+      acts.push({ id: "ir-vis", text: "Vue fine : retour au visible, l'archive datée." });
+    } else if (p.ageMin != null && p.ageMin <= 45) {
+      acts.push({
+        id: "ir-vis",
+        text: `Image visible revenue, ${p.ageMin} min. Retour au visible.`,
+      });
+    }
   }
   if (opts.flags.feu && opts.firmsSilent && opts.firms === 0) {
     acts.push({ id: "note", text: "VIIRS silencieux. Le passage suivant relit les points." });

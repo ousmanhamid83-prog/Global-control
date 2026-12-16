@@ -11,18 +11,14 @@ export const SAT_LAYER_LABEL: Record<SatLayer, string> = {
   rel: "Relief",
 };
 
+/** L'heure et la source des couches que leurs tuiles ne disent pas (IR, thermique, nuit). */
 export type SatMeta = {
-  visAt: string | null;
-  s2At: string | null;
   irAt: string | null;
   thAt: string | null;
   nvAt: string | null;
-  relAt: string | null;
-  s2Src: string;
   irSrc: string;
   thSrc: string;
   nvSrc: string;
-  relSrc: string;
 };
 
 export function parseSatLayer(v: string | null | undefined): SatLayer {
@@ -31,22 +27,23 @@ export function parseSatLayer(v: string | null | undefined): SatLayer {
 }
 
 export type AutoLayerOpts = {
-  /** Vue large (géostationnaire) → bascule sur IR pour une couverture monde continue (jour+nuit). */
+  /** Vue large → IR 10.5 : les nuages de l'heure, jour et nuit, au lieu de l'image visible. */
   autoWideIr: boolean;
-  /** Vue large de nuit sans auto-IR → bascule sur Nuit (VIIRS) pour ne pas rester noir. */
+  /** Vue large, la nuit, sans auto-IR → Nuit (lumières des villes) au lieu de l'image du jour. */
   autoNight: boolean;
-  /** Fait-il nuit à FTTJ (null = inconnu). */
+  /** Fait-il nuit à l'antenne du poste (null = inconnu). */
   night: boolean | null;
-  /** « Visible » vient-il du géostationnaire (vue large) ? false = archive Esri nette (détail). */
+  /** Le visible est-il l'image de l'heure ou du jour (vue large) ? false = archive datée (détail). */
   visIsLive: boolean;
 };
 
 /**
  * Bascule automatique de la couche imagerie, PURE et testable. Principe :
- *  - En DÉTAIL (visIsLive = false, z ≥ 11) : « Visible » est l'archive Esri nette, valable jour comme
+ *  - En DÉTAIL (visIsLive = false) : « Visible » est l'archive nette et datée, valable jour comme
  *    nuit — on garde Visible.
- *  - En vue LARGE (géostationnaire) : « Visible » ne couvre que le disque Meteosat de jour. Pour une
- *    couverture monde continue on préfère IR (auto-IR), ou à défaut Nuit la nuit (auto jour/nuit).
+ *  - En vue LARGE : « Visible » est l'image de l'heure de jour, celle du jour la nuit, sur tous les
+ *    continents. Sur demande du chef (bascules coupées par défaut), l'IR pour les nuages de l'heure,
+ *    ou la Nuit pour les lumières des villes.
  * On ne touche JAMAIS un choix opérateur non-Visible (il a posé IR/Nuit/… lui-même, satAutoFrom null).
  * On ne bouge que « Visible » ou une couche qu'on a nous-mêmes posée (satAutoFrom = « vis »).
  *

@@ -58,18 +58,34 @@ function PixelRuler({
   );
 }
 
+/**
+ * La capture que montre la carte : celle ouverte, si la vue est posée dessus. Une capture prise en
+ * appui pendant qu'une mine ou un plan d'eau tient la caméra, ou quittée pour une mine, ne nomme pas
+ * ce que montre la carte. Avant, le bandeau disait « Ident · UNIDENT · UAV 10 m » (un drone du
+ * golfe Persique) sous l'image de Komé.
+ */
+function captureALEcran<T extends { lat: number; lon: number }>(
+  capture: T | null,
+  vue: { lat: number; lon: number },
+): T | null {
+  return capture && capture.lat === vue.lat && capture.lon === vue.lon ? capture : null;
+}
+
 function TaskDeck() {
   const satLayer = useVigilair((s) => s.satLayer);
   const mapScale = useVigilair((s) => s.mapScale);
   const viewOrigin = useVigilair((s) => s.viewOrigin);
-  const capture = useVigilair((s) => s.capture);
+  const capture = captureALEcran(useVigilair((s) => s.capture), viewOrigin);
   const scan = useSyncExternalStore(subscribePixelScan, lastPixelScan, lastPixelScan);
   const lat = capture?.lat ?? viewOrigin.lat;
   const lon = capture?.lon ?? viewOrigin.lon;
-  // Le visible : le pas au sol de l'écran, celui que dit la carte ; sinon celui de l'échelle.
+  // Le visible et Sentinel-2 : le pas au sol de l'écran, celui que dit la carte ; sinon celui de
+  // l'échelle.
   const ecran = useSyncExternalStore(subscribeImageALEcran, imageALEcran, () => AUCUNE_IMAGE_A_L_ECRAN);
   const gsd =
-    satLayer === "vis" && ecran.gsd ? ecran.gsd : readLiveGsd(satLayer, SCALE[mapScale].tileZ, lat, lon);
+    (satLayer === "vis" || satLayer === "s2") && ecran.gsd
+      ? ecran.gsd
+      : readLiveGsd(satLayer, SCALE[mapScale].tileZ, lat, lon);
   const rows = taskDeck(gsd.m, satLayer);
   const measured = realDetects(scan);
   const cover = coverBoard(gsd.m, satLayer, scan.voiture);
@@ -223,19 +239,19 @@ export function CopView() {
   const setWatchAutoLayer = useVigilair((s) => s.setWatchAutoLayer);
   const openCapture = useVigilair((s) => s.openCapture);
   const homeOrigin = useVigilair((s) => s.homeOrigin);
-  const capture = useVigilair((s) => s.capture);
   const viewOrigin = useVigilair((s) => s.viewOrigin);
+  const capture = captureALEcran(useVigilair((s) => s.capture), viewOrigin);
   const [theatreOpen, toggleTheatre] = useTheatreOpen();
   const [deckOpen, setDeckOpen] = useState(false);
   const scan = useSyncExternalStore(subscribePixelScan, lastPixelScan, lastPixelScan);
   const offline = useSyncExternalStore(subscribeLocalImagery, localImageryDominant, () => false);
   const reel = realDetectLine(scan);
 
-  // Le visible est dit par ses tuiles à l'écran (la ligne de la carte et son pas au sol), pas par
-  // l'échelle choisie.
+  // Le visible et Sentinel-2 sont dits par leurs tuiles à l'écran (la ligne de la carte et son pas
+  // au sol), pas par l'échelle choisie : le bandeau et la carte disent la même valeur.
   const ecran = useSyncExternalStore(subscribeImageALEcran, imageALEcran, () => AUCUNE_IMAGE_A_L_ECRAN);
   const liveGsd =
-    satLayer === "vis" && ecran.gsd
+    (satLayer === "vis" || satLayer === "s2") && ecran.gsd
       ? ecran.gsd
       : readLiveGsd(
           satLayer,
@@ -249,6 +265,7 @@ export function CopView() {
 
   const identVis = mapScale === "ident" && satLayer === "vis";
   const imageEcran = ecran.texte;
+  // L'heure et la source des couches que leurs tuiles ne disent pas (IR, thermique, nuit).
   const ageIso =
     satLayer === "ir"
       ? satMeta?.irAt
@@ -256,9 +273,7 @@ export function CopView() {
         ? satMeta?.thAt
         : satLayer === "nv"
           ? satMeta?.nvAt
-          : satLayer === "rel"
-            ? satMeta?.relAt
-            : null;
+          : null;
   const ageSrc =
     satLayer === "ir"
       ? satMeta?.irSrc
@@ -266,9 +281,7 @@ export function CopView() {
         ? satMeta?.thSrc
         : satLayer === "nv"
           ? satMeta?.nvSrc
-          : satLayer === "rel"
-            ? satMeta?.relSrc
-            : satMeta?.s2Src;
+          : null;
 
   const dim = watchMode && watchDimmed;
 
@@ -497,7 +510,7 @@ export function CopView() {
               type="button"
               data-sat="auto-ir"
               onClick={() => setAutoWideIr(!autoWideIr)}
-              title="Vue large : bascule auto sur IR pour la couverture monde (Afrique → Russie → Asie, jour et nuit)"
+              title="Vue large : passe en IR 10.5, les nuages de l'heure, jour et nuit, au lieu de l'image visible (celle de l'heure de jour, celle du jour la nuit)"
               className={cn(
                 MAP_CHIP,
                 autoWideIr
@@ -513,7 +526,7 @@ export function CopView() {
               type="button"
               data-sat="auto-nuit"
               onClick={() => setAutoNight(!autoNight)}
-              title="Vue large de nuit (si Auto IR coupé) : bascule en Nuit (VIIRS) au lieu de rester noir"
+              title="Vue large, la nuit (si Auto IR coupé) : passe en Nuit, les lumières des villes (VIIRS), au lieu de l'image du jour"
               className={cn(
                 MAP_CHIP,
                 autoNight
@@ -594,7 +607,7 @@ export function CopView() {
                           ? ageSrc
                             ? `${ageSrc} · ${sceneAgeLabel(ageIso ?? null)} · ~1 km (pas 50 m public)`
                             : "IR / thermique ~1 km · nappe et massif"
-                          : ageSrc || "Sentinel-2 · 10 m · clé Copernicus à configurer (Capteurs > Outils)"}
+                          : [imageEcran || "Image à l'écran : en chargement", liveGsd.label].join(" · ")}
               </p>
             </div>
           </div>

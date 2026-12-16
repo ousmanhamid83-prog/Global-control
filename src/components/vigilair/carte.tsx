@@ -13,6 +13,7 @@ import {
   lirePalette,
   niveauTuile,
   PROTOCOLE_TUILE,
+  SOUS_VISIBLE,
   styleDeBase,
   viaFile,
   Z,
@@ -93,6 +94,8 @@ import {
 import { HYDRO, hydroKm, waterAt } from "@/lib/vigilair/hydro";
 import {
   resumeImagerie,
+  tuileMontree,
+  ZOOM_SOUS_ARCHIVE,
   type ArchiveAuCentre,
   type DateArchive,
   type Provenance,
@@ -117,6 +120,7 @@ import {
   mosaiqueCouvre,
   pixelClassLabel,
   poserResolutionArchive,
+  poserVueCarte,
   publierImageALEcran,
   provenanceTuile,
   satCredit,
@@ -311,7 +315,11 @@ function provenancesALEcran(c: CarteGL, couche: SatLayer, z: number): Provenance
   const provs: Provenance[] = [];
   for (let x = x0; x <= x1; x++) {
     for (let y = y0; y <= y1; y++) {
-      const p = provenanceTuile(`${couche}/${z}/${x}/${y}`);
+      // Le visible : la tuile qu'on voit vraiment, la fine ou, sous un trou, celle du zoom 17.
+      const p =
+        couche === "vis"
+          ? tuileMontree(z, x, y, provenanceTuile).p
+          : provenanceTuile(`${couche}/${z}/${x}/${y}`);
       if (p) provs.push(p);
     }
   }
@@ -349,11 +357,21 @@ function dateArchiveAuCentre(lat: number, lon: number, z: number): ArchiveAuCent
   return "lecture";
 }
 
-/** Le crédit du visible : ce que montrent ses tuiles à l'écran, et quand chacune a été prise. */
-function creditVisible(c: CarteGL, z: number, centre: { lat: number; lng: number }): string {
-  const provs = provenancesALEcran(c, "vis", z);
+/** Le crédit d'une couche d'images : ce que montrent ses tuiles à l'écran, et quand chacune a été prise. */
+function creditDesTuiles(
+  c: CarteGL,
+  couche: "vis" | "s2",
+  z: number,
+  centre: { lat: number; lng: number },
+): string {
+  const provs = provenancesALEcran(c, couche, z);
+  // La date de l'archive se lit au niveau de l'image vue au centre (le zoom 17 sous un trou).
+  const zCentre =
+    couche === "vis"
+      ? tuileMontree(z, lonToTileX(centre.lng, z), latToTileY(centre.lat, z), provenanceTuile).z
+      : z;
   const archive = provs.some((p) => /ESRI|CLARITY/.test(p.via))
-    ? dateArchiveAuCentre(centre.lat, centre.lng, z)
+    ? dateArchiveAuCentre(centre.lat, centre.lng, zCentre)
     : null;
   return resumeImagerie(provs, Date.now(), archive) || "Image à l'écran : en chargement";
 }
@@ -390,16 +408,20 @@ function mettreAJour(
 
   // Imagerie : seau de fraîcheur, affinage, part de la mosaïque locale.
   const couche: SatLayer = st.satLayer;
-  const src = c.getSource(`imagerie-${couche}`) as RasterTileSource | undefined;
   const voulu = viaFile(modeleTuiles(couche));
-  if (src && src.tiles?.[0] !== voulu) src.setTiles([voulu]);
+  for (const id of couche === "vis"
+    ? [`imagerie-${couche}`, SOUS_VISIBLE]
+    : [`imagerie-${couche}`]) {
+    const src = c.getSource(id) as RasterTileSource | undefined;
+    if (src && src.tiles?.[0] !== voulu) src.setTiles([voulu]);
+  }
   const affine = affinageImagerie() && couche === "vis";
-  c.setPaintProperty(
-    `imagerie-${couche}`,
-    "raster-contrast",
-    couche === "rel" ? 0.18 : affine ? 0.2 : 0,
-  );
-  c.setPaintProperty(`imagerie-${couche}`, "raster-saturation", affine ? 0.16 : 0);
+  for (const id of couche === "vis"
+    ? [`imagerie-${couche}`, SOUS_VISIBLE]
+    : [`imagerie-${couche}`]) {
+    c.setPaintProperty(id, "raster-contrast", couche === "rel" ? 0.18 : affine ? 0.2 : 0);
+    c.setPaintProperty(id, "raster-saturation", affine ? 0.16 : 0);
+  }
   const zTuile = niveauTuile(couche, zoom);
   const zLocal = Math.min(zTuile, etendueMosaique().zMax);
   const mosaiqueAuCentre =
@@ -606,10 +628,11 @@ function mettreAJour(
   const echelle = `${nomVue} · ${gsd.label} · ${vecteur}`;
   const credit = locale
     ? LOCAL_CREDIT
-    : couche === "vis"
-      ? creditVisible(c, zTuile, centre)
+    : couche === "vis" || couche === "s2"
+      ? creditDesTuiles(c, couche, zTuile, centre)
       : satCredit(zTuile, couche, st.satMeta);
-  if (couche === "vis") publierImageALEcran(credit, gsd);
+  if (couche === "vis" || couche === "s2") publierImageALEcran(credit, gsd);
+  poserVueCarte({ lat: centre.lat, lon: centre.lng, zVis: niveauTuile("vis", zoom) });
   poserLegende({ echelle, credit });
   const div = c.getContainer();
   div.dataset.pistes = String(visibles.length);
@@ -618,7 +641,13 @@ function mettreAJour(
   div.dataset.zoom = zoom.toFixed(4);
   div.dataset.centre = `${centre.lat.toFixed(7)},${centre.lng.toFixed(7)}`;
   // L'imagerie seule : les données (pistes, anneaux…) se redonnent à chaque tour, sans fin.
-  div.dataset.tuiles = c.isSourceLoaded(`imagerie-${couche}`) ? "chargees" : "en-cours";
+  const chargee = (id: string) =>
+    !c.getLayer(id) || c.getLayoutProperty(id, "visibility") === "none" || c.isSourceLoaded(id);
+  div.dataset.tuiles =
+    c.isSourceLoaded(`imagerie-${couche}`) &&
+    (couche !== "vis" || zTuile <= ZOOM_SOUS_ARCHIVE || chargee(SOUS_VISIBLE))
+      ? "chargees"
+      : "en-cours";
 }
 
 /**
@@ -882,6 +911,7 @@ export function Carte({
     for (const l of SAT_LAYERS)
       c.setLayoutProperty(`imagerie-${l}`, "visibility", l === satLayer ? "visible" : "none");
     c.setLayoutProperty("mosaique", "visibility", satLayer === "vis" ? "visible" : "none");
+    c.setLayoutProperty(SOUS_VISIBLE, "visibility", satLayer === "vis" ? "visible" : "none");
   }, [satLayer, etat]);
 
   useEffect(() => {

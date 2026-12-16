@@ -106,20 +106,24 @@ describe("traitement 1090", () => {
 });
 
 describe("intendant", () => {
-  it("bascule l'IR si la photo dépasse 60 min, et n'arme l'hebdo qu'au créneau", () => {
+  const base = {
+    firms: 1,
+    firmsSilent: false,
+    weeklyDay: 1,
+    weeklyHour: 5,
+  };
+
+  it("bascule l'IR si l'image visible au centre dépasse 60 min, et n'arme l'hebdo qu'au créneau", () => {
     const mondayFive = Date.UTC(2026, 9, 5, 5, 10);
     assert.equal(new Date(mondayFive).getUTCDay(), 1);
     const flags = { ...emptyFlags(), photo: true, hebdo: true };
     const late = planSteward({
+      ...base,
       now: mondayFive,
-      visAt: new Date(mondayFive - 70 * 60 * 1000).toISOString(),
+      photo: { vue: "large", ageMin: 70 },
       satLayer: "vis",
       heldIr: false,
-      firms: 2,
-      firmsSilent: false,
       flags,
-      weeklyDay: 1,
-      weeklyHour: 5,
       lastWeeklyAt: 0,
     });
     assert.equal(late.some((a) => a.id === "vis-ir"), true);
@@ -129,19 +133,36 @@ describe("intendant", () => {
       false,
     );
     const back = planSteward({
+      ...base,
       now: mondayFive,
-      visAt: new Date(mondayFive - 20 * 60 * 1000).toISOString(),
+      photo: { vue: "large", ageMin: 20 },
       satLayer: "ir",
       heldIr: true,
-      firms: 1,
-      firmsSilent: false,
       flags: { ...emptyFlags(), photo: true },
-      weeklyDay: 1,
-      weeklyHour: 5,
       lastWeeklyAt: mondayFive,
     });
     assert.equal(back.some((a) => a.id === "ir-vis"), true);
     assert.equal(back.some((a) => a.id === "weekly"), false);
+  });
+
+  it("la règle lit l'image au centre de la vue : absente, fine, pas encore lue", () => {
+    const now = Date.UTC(2026, 11, 6, 22, 30);
+    const photoSeul = { ...emptyFlags(), photo: true };
+    const plan = (photo: Parameters<typeof planSteward>[0]["photo"], satLayer: "vis" | "ir", heldIr: boolean) =>
+      planSteward({ ...base, now, photo, satLayer, heldIr, flags: photoSeul, lastWeeklyAt: now }).map((a) => a.id);
+    // Pas d'image visible au centre (nuit polaire, tuile vide) : l'IR.
+    assert.deepEqual(plan({ vue: "large", ageMin: null }, "vis", false), ["vis-ir"]);
+    // Une image de 45 min au plus reste ; en IR, une image de 46 min ne ramène pas encore au visible.
+    assert.deepEqual(plan({ vue: "large", ageMin: 60 }, "vis", false), []);
+    assert.deepEqual(plan({ vue: "large", ageMin: 46 }, "ir", true), []);
+    assert.deepEqual(plan({ vue: "large", ageMin: 45 }, "ir", true), ["ir-vis"]);
+    // Vue fine : l'archive datée ; l'IR à 2 km n'y montrerait rien. Jamais d'IR, et retour au visible.
+    assert.deepEqual(plan({ vue: "fine" }, "vis", false), []);
+    assert.deepEqual(plan({ vue: "fine" }, "ir", true), ["ir-vis"]);
+    // Pas encore lue : la règle attend. Et une IR posée par l'opérateur n'est jamais reprise.
+    assert.deepEqual(plan(null, "vis", false), []);
+    assert.deepEqual(plan(null, "ir", true), []);
+    assert.deepEqual(plan({ vue: "large", ageMin: 5 }, "ir", false), []);
   });
 });
 

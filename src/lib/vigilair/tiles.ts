@@ -4,27 +4,19 @@ import { scanFlames } from "./flame";
 import { fusionnerCrans, garderTraces, mesurerTaches } from "./traces-gabarit";
 import { creerFile, type FileTuiles } from "./file-tuiles";
 import { couvre, type RectTuiles } from "./mosaique-couverture";
-import { cleProvenance, pasAuSol, type Provenance } from "./image-a-l-ecran";
+import { cleProvenance, pasAuSol, tuileMontree, type Provenance } from "./image-a-l-ecran";
 import { ZOOM_MAX_POLAIRE } from "./image-du-jour";
 
 /**
- * Le crédit des couches autres que le visible, déduit du zoom et des métadonnées. Le visible, lui,
- * est dit par ses tuiles (image-a-l-ecran) : la source et l'heure de prise de chaque tuile reçue.
+ * Le crédit des couches autres que le visible et Sentinel-2, déduit du zoom et des métadonnées.
+ * Ces deux-là sont dits par leurs tuiles (image-a-l-ecran) : la source et l'heure de prise de
+ * chaque tuile reçue.
  */
 export function satCredit(
   z: number,
-  layer: Exclude<SatLayer, "vis">,
+  layer: Exclude<SatLayer, "vis" | "s2">,
   meta?: SatMeta | null,
 ): string {
-  if (layer === "s2") {
-    const src = meta?.s2Src;
-    if (!src || src.includes("requise")) {
-      return "Sentinel-2 Copernicus · clé gratuite à configurer (Capteurs > Outils) · 10 m";
-    }
-    if (src.startsWith("Sentinel-2 ·")) return src; // message d'erreur serveur
-    const far = z > 14 ? " · agrandi au-delà de z14" : "";
-    return `${src}${far}`;
-  }
   if (layer === "ir") {
     const age = meta?.irAt ? sceneAgeLabel(meta.irAt) : "10 min";
     if (z >= 12) {
@@ -88,14 +80,23 @@ export function liveGsd(layer: SatLayer, z: number, lat: number, lon?: number): 
   // Hors ligne, l'image affichée est la mosaïque locale : on lit son pas réel, pas celui du zoom.
   if (layer === "vis" && localDominant) return layerGsd(layer, Math.min(z, localMaxZ), lat);
   if (layer === "vis") {
-    const via =
+    // La tuile vue au centre : la fine, ou sous un trou celle du zoom 17, agrandie (son pas à elle).
+    const vue =
       lon === undefined
-        ? undefined
-        : provenanceTuile(`vis/${z}/${lonToTileX(lon, z)}/${latToTileY(lat, z)}`)?.via;
-    const m = pasAuSol(via, visGsdM(z, lat), z <= ZOOM_MAX_POLAIRE, resolutionArchive);
+        ? null
+        : tuileMontree(z, lonToTileX(lon, z), latToTileY(lat, z), provenanceTuile);
+    const zVu = vue?.z ?? z;
+    const m = pasAuSol(vue?.p?.via, visGsdM(zVu, lat), zVu <= ZOOM_MAX_POLAIRE, resolutionArchive);
     return { m, label: `GSD ${formatGsdM(m)}`, vis: true };
   }
   if (layer === "rel") return { m: 24, label: "GSD 24 m", vis: false };
+  if (layer === "s2" && lon !== undefined) {
+    // Comme le visible : la tuile reçue au centre ; sans scène là, pas de pas au sol (« GSD — »).
+    // Pas encore reçue : les 10 m natifs.
+    const via = provenanceTuile(`s2/${z}/${lonToTileX(lon, z)}/${latToTileY(lat, z)}`)?.via;
+    const m = pasAuSol(via ?? "S2PUB", visGsdM(z, lat), false, null);
+    return { m, label: `GSD ${formatGsdM(m)}`, vis: true };
+  }
   return layerGsd(layer, z, lat);
 }
 
@@ -682,6 +683,19 @@ export function imageALEcran(): ImageALEcran {
 export function subscribeImageALEcran(l: () => void): () => void {
   ecouteImage.add(l);
   return () => ecouteImage.delete(l);
+}
+
+/** Le centre de la carte et le niveau de tuile du visible à son zoom, quelle que soit la couche. */
+export type VueCarte = { lat: number; lon: number; zVis: number };
+let vueCarte: VueCarte | null = null;
+
+/** Posée par la carte à chaque tour : la veille du chef lit l'image au centre de cette vue. */
+export function poserVueCarte(v: VueCarte): void {
+  vueCarte = v;
+}
+
+export function vueDeLaCarte(): VueCarte | null {
+  return vueCarte;
 }
 
 /** La source et l'heure de prise d'une tuile reçue (« couche/z/x/y »), si elle a été reçue. */

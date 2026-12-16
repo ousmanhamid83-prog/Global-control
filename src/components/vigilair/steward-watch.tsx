@@ -1,9 +1,19 @@
 import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { useStaff } from "@/lib/vigilair/staff-context";
-import { emptyFlags, planSteward, STEWARD_PARAMS, type StewardFlags } from "@/lib/vigilair/steward";
+import { latToTileY, lonToTileX } from "@/lib/vigilair/geo";
+import { ageImageMin, type Provenance } from "@/lib/vigilair/image-a-l-ecran";
+import { ZOOM_MAX_POLAIRE } from "@/lib/vigilair/image-du-jour";
+import type { SatLayer } from "@/lib/vigilair/sat";
+import {
+  emptyFlags,
+  planSteward,
+  STEWARD_PARAMS,
+  type PhotoCentre,
+  type StewardFlags,
+} from "@/lib/vigilair/steward";
 import { useVigilair } from "@/lib/vigilair/store";
-import { clearTileCache } from "@/lib/vigilair/tiles";
+import { clearTileCache, provenanceTuile, vueDeLaCarte } from "@/lib/vigilair/tiles";
 import { formatClock } from "@/lib/vigilair/format";
 
 const KEY = "vigilair-weekly";
@@ -20,6 +30,27 @@ function saveDesk(): void {
       lastAt: s.lastWeeklyAt,
     }),
   );
+}
+
+/**
+ * L'image visible au centre de la carte, pour la règle « Photo ≤ 60 min ». En visible, la tuile
+ * reçue le dit ; en IR, aucune tuile visible n'arrive à l'écran : le poste dit ce qu'elle serait.
+ * Avant, la règle lisait l'heure de la dernière tuile servie par le poste, n'importe où : passée en
+ * IR, cette heure se figeait et le retour au visible n'arrivait jamais.
+ */
+async function photoAuCentre(couche: SatLayer): Promise<PhotoCentre> {
+  const vue = vueDeLaCarte();
+  if (!vue) return null;
+  if (vue.zVis > ZOOM_MAX_POLAIRE) return { vue: "fine" };
+  const x = lonToTileX(vue.lon, vue.zVis);
+  const y = latToTileY(vue.lat, vue.zVis);
+  let p: Provenance | null | undefined;
+  if (couche === "vis") p = provenanceTuile(`vis/${vue.zVis}/${x}/${y}`);
+  else {
+    const r = await fetch(`/api/image-du-centre?z=${vue.zVis}&x=${x}&y=${y}`).catch(() => null);
+    p = r?.ok ? ((await r.json().catch(() => null)) as Provenance | null) : null;
+  }
+  return p ? { vue: "large", ageMin: ageImageMin(p, Date.now()) } : null;
 }
 
 export function StewardWatch() {
@@ -59,16 +90,17 @@ export function StewardWatch() {
       useVigilair.setState({ stewardHeldIr: false });
       return;
     }
-    const tick = () => {
+    const tick = async () => {
       const st = useVigilair.getState();
       const flags = st.stewardFlags;
       if (!flags.photo && !flags.feu && !flags.hebdo) return;
+      const photo = flags.photo ? await photoAuCentre(st.satLayer) : null;
       const firms = st.phenomena.filter((p) => p.source === "NASA FIRMS").length;
       const errs = st.livePicture?.errors ?? [];
       const silent = errs.some((e) => e.includes("FIRMS")) || (st.liveError ?? "").includes("FIRMS");
       const acts = planSteward({
         now: Date.now(),
-        visAt: st.satMeta?.visAt ?? null,
+        photo,
         satLayer: st.satLayer,
         heldIr: st.stewardHeldIr,
         firms,
@@ -93,8 +125,8 @@ export function StewardWatch() {
         useVigilair.getState().pushSteward(act.text, Date.now());
       }
     };
-    tick();
-    const id = window.setInterval(tick, 20_000);
+    void tick();
+    const id = window.setInterval(() => void tick(), 20_000);
     return () => window.clearInterval(id);
   }, [isSuperadmin]);
 

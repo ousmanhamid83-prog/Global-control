@@ -529,12 +529,15 @@ export function liveAcToTrack(ac: LiveAc, now: number, prev?: Track): Track {
     locked: prev?.locked ?? false,
     corridor,
     // ASECNA = trafic du théâtre (bande Sahel, AES, Tchad). Ailleurs sur le continent (Maghreb,
-    // Égypte, Afrique australe) : civil coopératif, neutre — pas « ami ASECNA ».
-    friendKind: uav
-      ? undefined
-      : theaterOf(ac.lat, ac.lon) !== "monde"
-        ? (plat.friendKind ?? "asecna")
-        : "civil",
+    // Égypte, Afrique australe) : civil coopératif, neutre — pas « ami ASECNA ». Un appareil
+    // MILITAIRE n'est ni l'un ni l'autre : ASECNA est la navigation aérienne civile ; il reste
+    // inconnu, à identifier. Avant, un militaire au-dessus du Tchad était peint « ami ASECNA ».
+    friendKind:
+      uav || ac.military
+        ? undefined
+        : theaterOf(ac.lat, ac.lon) !== "monde"
+          ? (plat.friendKind ?? "asecna")
+          : "civil",
     iff: mintLiveIff(ac, posAt),
     feed: "adsb",
     icaoType: ac.icaoType,

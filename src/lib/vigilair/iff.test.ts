@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { DECLUTTER_FOCUS_KM, passesPaintFilter, siteRelevant } from "./iff.ts";
+import { DECLUTTER_FOCUS_KM, passesPaintFilter, passesRailOrigin, siteRelevant } from "./iff.ts";
 import type { Track } from "./types.ts";
 
 function track(over: Partial<Track>): Track {
@@ -69,5 +69,39 @@ describe("débruitage du scope : la sûreté du site, autour de l'antenne du pos
     assert.equal(siteRelevant({ ...loin, military: true } as Track, DAKAR), true);
     assert.equal(siteRelevant({ ...loin, nic: 4 } as Track, DAKAR), true);
     assert.equal(siteRelevant({ ...loin, nic: 5 } as Track, DAKAR), false);
+  });
+});
+
+describe("la bascule « Amis » et le filtre « Ami » : le trafic ASECNA arrive par le 1090 en direct", () => {
+  const asecna = track({ id: "asecna", feed: "adsb", friendKind: "asecna" });
+  const civil = track({ id: "civil", feed: "adsb", friendKind: "civil" });
+  const inconnu = track({ id: "inconnu", feed: "adsb" });
+  const notreDrone = track({ id: "drone", feed: "adsb", friendKind: "drone" });
+  const filtre = { threatFloor: "ALL" as const, selectedId: null };
+
+  it("« Amis » coupé masque les amis du 1090 en direct ; le civil neutre et l'inconnu restent", () => {
+    const sansAmis = { ...filtre, showFriends: false };
+    assert.equal(passesPaintFilter(asecna, sansAmis), false);
+    assert.equal(passesPaintFilter(notreDrone, sansAmis), false);
+    assert.equal(passesPaintFilter(civil, sansAmis), true);
+    assert.equal(passesPaintFilter(inconnu, sansAmis), true);
+    // La piste suivie reste, amie ou non.
+    assert.equal(passesPaintFilter(asecna, { ...sansAmis, selectedId: "asecna" }), true);
+    // « Amis » allumé : tout passe ; « 1090 » coupé : plus aucune piste du 1090.
+    assert.equal(passesPaintFilter(asecna, { ...filtre, showFriends: true }), true);
+    assert.equal(
+      passesPaintFilter(civil, { ...filtre, showFriends: true, showLive: false }),
+      false,
+    );
+  });
+
+  it("le filtre « Ami » montre les amis du 1090 ; « Amis » coupé les retire de la liste « Tout »", () => {
+    assert.equal(passesRailOrigin(asecna, "AMI", true), true);
+    assert.equal(passesRailOrigin(notreDrone, "AMI", false), true);
+    assert.equal(passesRailOrigin(civil, "AMI", true), false);
+    assert.equal(passesRailOrigin(asecna, "ALL", true), true);
+    assert.equal(passesRailOrigin(asecna, "ALL", false), false);
+    assert.equal(passesRailOrigin(civil, "ALL", false), true);
+    assert.equal(passesRailOrigin(inconnu, "LIVE", false), true);
   });
 });

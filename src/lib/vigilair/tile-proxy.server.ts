@@ -81,18 +81,15 @@ const eumQ = (g.__vigilairEumQ ??= { n: 0, wait: [] });
 // Un disjoncteur par source d'imagerie : quand une source ne répond plus, on cesse de l'appeler
 // un moment pour ne pas affamer la console (voir disjoncteur.ts).
 const disjoncteur = (g.__vigilairDisjoncteur ??= creerDisjoncteur());
+// L'heure et la source des couches que leurs tuiles ne disent pas (IR, thermique, nuit). Le
+// visible et Sentinel-2 se disent tuile par tuile (en-têtes X-AfriControl-Tile et -Sat).
 const meta = (g.__vigilairSatMeta ??= {
-  visAt: null,
-  s2At: null,
   irAt: null,
   thAt: null,
   nvAt: null,
-  relAt: null,
-  s2Src: "",
   irSrc: "",
   thSrc: "",
   nvSrc: "",
-  relSrc: "",
 });
 
 function inWorld(z: number, x: number, y: number): boolean {
@@ -296,19 +293,10 @@ function newer(a: string | null, b: string): boolean {
   return db >= da;
 }
 
-function note(layer: SatLayer, scene: string, src: string) {
+function note(layer: "ir" | "th" | "nv", scene: string, src: string) {
   if (!scene) return;
   const iso = scene.endsWith("Z") ? scene : `${scene}Z`;
-  // Le visible : son heure la plus récente seulement (la veille passe à l'IR quand elle vieillit) ;
-  // sa source se lit tuile par tuile (image-a-l-ecran).
-  if (layer === "vis") {
-    if (newer(meta.visAt, iso)) meta.visAt = iso;
-  } else if (layer === "s2") {
-    if (newer(meta.s2At, iso)) {
-      meta.s2At = iso;
-      meta.s2Src = src;
-    }
-  } else if (layer === "ir") {
+  if (layer === "ir") {
     if (newer(meta.irAt, iso)) {
       meta.irAt = iso;
       meta.irSrc = src;
@@ -318,14 +306,9 @@ function note(layer: SatLayer, scene: string, src: string) {
       meta.thAt = iso;
       meta.thSrc = src;
     }
-  } else if (layer === "nv") {
-    if (newer(meta.nvAt, iso)) {
-      meta.nvAt = iso;
-      meta.nvSrc = src;
-    }
-  } else if (newer(meta.relAt, iso)) {
-    meta.relAt = iso;
-    meta.relSrc = src;
+  } else if (newer(meta.nvAt, iso)) {
+    meta.nvAt = iso;
+    meta.nvSrc = src;
   }
 }
 
@@ -675,7 +658,7 @@ function ttlOf(via: string): number {
   if (via.startsWith("GEO") || via.startsWith("EUM") || via === "IR") return GEO_TTL;
   if (via === "LOCAL") return 12 * 60 * 60 * 1000;
   if (via === "S2" || via === "ESRI" || via === "CLARITY") return 6 * 60 * 60 * 1000;
-  if (via === "S2LIVE") return 3 * 60 * 60 * 1000;
+  if (via === "S2LIVE" || via === "S2PUB") return 3 * 60 * 60 * 1000;
   // L'image du jour d'un polaire : le passage suivant peut arriver dans l'heure.
   if (via.startsWith("VIIRS") || via.startsWith("MODIS")) return 60 * 60 * 1000;
   if (via === "GDEM" || via === "BMARBLE" || via === "CITY") return 12 * 60 * 60 * 1000;
@@ -757,12 +740,10 @@ async function serveTileInner(z: number, x: number, y: number, layer: SatLayer):
     // changement : au zoom 9, l'Amérique, l'Asie et l'Océanie restaient vides (9 tuiles sur 9), et
     // le Svalbard vide jusqu'au zoom 9.
     const geoServi = (geo: NonNullable<Awaited<ReturnType<typeof geoFrais>>>) => {
-      note("vis", geo.stamp, geo.src);
       remember(key, geo.bytes, "GEO", geo.stamp);
       return img(geo.bytes, "GEO", geo.stamp);
     };
     const jourServi = (jour: NonNullable<Awaited<ReturnType<typeof jourPolaire>>>) => {
-      note("vis", jour.slot, `${jour.src}, passage`);
       remember(key, jour.bytes, jour.via, jour.slot);
       return img(jour.bytes, jour.via, jour.slot);
     };
@@ -798,32 +779,39 @@ async function serveTileInner(z: number, x: number, y: number, layer: SatLayer):
       const loc = await lireTuileLocale(z, x, y);
       if (!loc) return null;
       const src = "mosaïque embarquée (hors ligne)";
-      meta.s2Src = src;
       remember(key, loc, "S2LOCAL", src);
       return img(loc, "S2LOCAL", src);
     };
-    const { sentinelConfigured, sentinelTile } = await import("./sentinelhub.server");
-    if (!sentinelConfigured()) {
-      const off = await offline();
-      if (off) return off;
-      meta.s2Src = "clé Copernicus requise (Capteurs > Outils)";
-      return new Response(null, { status: 404 });
-    }
     // Zoom hors de ce que Sentinel-2 sert : il n'y a pas d'imagerie ici, ce n'est pas une panne.
     if (z < 6 || z > 15) return emptyTile();
+    const { sentinelConfigured, sentinelTile } = await import("./sentinelhub.server");
+    if (!sentinelConfigured()) {
+      // Sans clé : les scènes publiques des 20 derniers jours (Microsoft Planetary Computer), datées
+      // au centre de la tuile. Avant, sans clé, la couche ne montrait que la mosaïque locale ou rien.
+      const { tuileSentinelPublique } = await import("./sentinel-public.server");
+      const pub = await tuileSentinelPublique(z, x, y, {
+        lat: tileLat(z, y),
+        lon: tileLon(z, x),
+      }).catch(() => null);
+      if (pub) {
+        remember(key, pub.bytes, "S2PUB", pub.scene.prise);
+        return img(pub.bytes, "S2PUB", pub.scene.prise);
+      }
+      const off = await offline();
+      if (off) return off;
+      return sansImagerie();
+    }
     try {
       const s2 = await sentinelTile(z, x, y);
       if (s2) {
         // Pas d'horodatage « maintenant » : un composite n'est pas une prise de l'instant. Le crédit
         // porte la fenêtre réelle (≤ 20 j), pas un faux « < 1 min ».
-        meta.s2Src = s2.src;
         remember(key, s2.bytes, "S2LIVE", s2.src);
         return img(s2.bytes, "S2LIVE", s2.src);
       }
     } catch (e) {
       const off = await offline();
       if (off) return off;
-      meta.s2Src = `Sentinel-2 · ${e instanceof Error ? e.message : "échec"}`;
       return new Response(null, { status: e instanceof Error && e.message === "429" ? 429 : 502 });
     }
     return (await offline()) ?? sansImagerie();
@@ -871,7 +859,6 @@ async function serveTileInner(z: number, x: number, y: number, layer: SatLayer):
   if (layer === "rel") {
     const rel = await reliefTile(z, x, y);
     if (rel) {
-      if (!meta.relSrc) meta.relSrc = rel.src;
       remember(key, rel.bytes, "GDEM", rel.slot || rel.scene);
       return img(rel.bytes, "GDEM", rel.slot || rel.scene);
     }
