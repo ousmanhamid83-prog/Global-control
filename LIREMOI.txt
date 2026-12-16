@@ -820,6 +820,16 @@ Revue complète du 16 décembre 2026 : réglages sans effet, textes faux, trous 
   visible, de Sentinel-2 et du relief dans les métadonnées d'imagerie, plus lues depuis que les
   tuiles disent leur date ; le crédit « clé Copernicus à configurer » de la couche Sentinel-2 ; une
   seconde définition d'« ami » dans app6.ts ; un calcul de cadre en double dans sentinelhub.server.ts.
+- LE BOUTON « KIT PC » rendait 404 : le script du kit (scripts/make-kits.py) écrivait dans
+  /workspace, le dossier d'un autre environnement. Il écrit maintenant
+  public/kits/AfriControl-poste-PC.zip, que le serveur sert à l'adresse du bouton ; l'ancienne copie
+  à la racine (15 septembre) est retirée. Sa fiche sécurité annonçait la suspension de fonctions
+  « EW » et « Mode 4 » que le poste n'a pas : elle dit ce que le gel bloque vraiment (les pages de
+  travail, le rejeu, le verrou de piste, les clés agent nouvelles). Les seuils (5 échecs en 10 min,
+  8 clés fausses en 5 min, verrou de 15 min) ont été relus dans guard.ts : justes.
+- L'ARCHIVE DE CODE AfriControl-1-code.zip datait du 22 novembre : extraite, elle installait le
+  poste d'avant trois semaines de corrections. Elle se refait depuis le commit courant :
+  bash scripts/archive-code.sh, à relancer à chaque livraison.
 - TEXTES FAUX corrigés : « Capture = Sentinel-2 10 m si clé, sinon IR/Esri » (la capture pose la
   carte en vue ident, couche visible) ; « La couche Sentinel-2 apparaît une fois la clé posée » ;
   « Nécessite la clé Copernicus » (surveillance de changement, comparateur) ; « Auto IR » et « Auto

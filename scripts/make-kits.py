@@ -2,14 +2,17 @@
 """Build AfriControl PC install kit (offline HTML + icons). PC only — AfriControl est un
 outil de sécurité, pas un produit grand public : aucun kit téléphone / Android / iOS."""
 from pathlib import Path
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
-ROOT = Path("/workspace")
+# Le dossier du dépôt (ce script est dans scripts/). Le kit va dans public/kits, que le serveur
+# sert à /kits/ : c'est l'adresse du bouton « Kit PC ». Avant, il partait dans /workspace, un
+# dossier d'un autre environnement, et le bouton répondait 404.
+ROOT = Path(__file__).resolve().parents[1]
 PUB = ROOT / "public"
 OUT = PUB / "kits"
-ART = ROOT / "artifacts"
 OUT.mkdir(parents=True, exist_ok=True)
-ART.mkdir(parents=True, exist_ok=True)
+# Une date fixe dans l'archive : le même contenu donne le même fichier, octet pour octet.
+DATE = (2026, 12, 16, 0, 0, 0)
 
 CSS = """
 :root { --bg:#09090b; --fg:#f4f4f5; --muted:#a1a1aa; --border:#27272a; --ok:#7d9b86; --warn:#c4a574; --crit:#c45c5c; --surface:#121214; }
@@ -50,6 +53,7 @@ PC_HTML = f"""<!DOCTYPE html>
 <li>Connectez-vous au réseau de la division.</li>
 <li>Ouvrez l'URL AfriControl fournie par le chef (publication / serveur de division) dans <strong>Chrome</strong> ou <strong>Edge</strong>.</li>
 <li>Chef : e-mail + mot de passe. Agent : e-mail professionnel + clé VA-.</li>
+<li>Poste isolé : l'authentification y est coupée par défaut, la console s'ouvre sans identifiants (voir LIREMOI.txt, « Installation »).</li>
 </ol>
 <h2>2. Installer comme un logiciel</h2>
 <ol>
@@ -86,6 +90,7 @@ README_PC = """AfriControl — kit poste PC
 1. Ouvrez INSTALLER.html (double-clic).
 2. Suivez Chrome / Edge · Installer l'application.
 3. Chef : e-mail + mot de passe. Agent : e-mail + clé VA-.
+   Poste isolé : l'authentification y est coupée par défaut (LIREMOI.txt, « Installation »).
 
 Windows, macOS, Linux. Pas de fichier .exe : le poste est une application web
 installée (PWA), c'est le mode supporté sur tous les ordinateurs de la division.
@@ -116,18 +121,27 @@ SECURITE = """AfriControl — garde anti-piratage
 Détection
   5 refus e-mail / mot de passe ou clé VA- en 10 min = force brute
   8 clés fausses en 5 min = spray
-  Copie logiciel (Ctrl+S, F12) ou dossier = sentinelle
+  Copie de la page par un agent (Ctrl+S, F12, Ctrl+U) = sentinelle
   Clé VA- présentée sur un second poste = usurpation
 
 Contre-mesure (défensive uniquement)
   Verrou 15 minutes sur l'identité attaquée
-  COP figé (lecture seule) — inject, EW, Mode 4, clés, quart suspendus
+  COP figé (lecture seule) : les pages de travail ne répondent plus, sauf
+    Sentinelle, Division et Zones ; ni rejeu, ni verrou de piste, ni clé
+    agent nouvelle
   Sessions agents coupées (le chef reste pour lever le verrou)
   Incident consigné + alerte chef (Telegram / Signal si configurés)
 
 AfriControl n'émet pas. Il ne riposte pas sur le réseau adverse.
 Il coupe, consigne, alerte.
 """
+
+
+def put(zf: ZipFile, arc: str, data: bytes | str) -> None:
+    info = ZipInfo(arc, date_time=DATE)
+    info.compress_type = ZIP_DEFLATED
+    info.external_attr = 0o644 << 16
+    zf.writestr(info, data)
 
 
 def add_icons(zf: ZipFile, prefix: str) -> None:
@@ -139,21 +153,19 @@ def add_icons(zf: ZipFile, prefix: str) -> None:
     }
     for arc, src in mapping.items():
         if src.exists():
-            zf.write(src, arc)
+            put(zf, arc, src.read_bytes())
 
 
 def build(name: str, installer: str, readme: str) -> Path:
     path = OUT / name
     prefix = name.replace(".zip", "") + "/"
     with ZipFile(path, "w", ZIP_DEFLATED) as zf:
-        zf.writestr(prefix + "INSTALLER.html", installer)
-        zf.writestr(prefix + "LIRE-MOI.txt", readme)
-        zf.writestr(prefix + "IDENTITE.txt", IDENTITE)
-        zf.writestr(prefix + "SECURITE.txt", SECURITE)
+        put(zf, prefix + "INSTALLER.html", installer)
+        put(zf, prefix + "LIRE-MOI.txt", readme)
+        put(zf, prefix + "IDENTITE.txt", IDENTITE)
+        put(zf, prefix + "SECURITE.txt", SECURITE)
         add_icons(zf, prefix)
-    dest = ART / name
-    dest.write_bytes(path.read_bytes())
-    print("wrote", path, path.stat().st_size, "and", dest)
+    print("wrote", path, path.stat().st_size)
     return path
 
 
