@@ -829,6 +829,8 @@ Revue complète du 16 décembre 2026 : réglages sans effet, textes faux, trous 
   nu ont changé entre les passages du 2026-12-05 et du 2026-12-15 ». Une alerte par site et par
   paire de passages : la même paire ne resonne plus toutes les 6 h. Un défrichage tombe dans la
   végétation le jour où il a lieu ; le passage suivant, la fosse qui s'agrandit sur le sol nu sonne.
+  (Refait le même jour sur 18 sites de tous les continents, NDVI et réflectance corrigés : voir
+  « Changement juste sur tous les continents ».)
 - IMAGE DE L'HEURE À 500 M (Meteosat MTG, canal HRFI VIS 0,6 µm, publié par EUMETSAT) : comparée le
   16 décembre 2026 sur la même tuile de N'Djamena (zoom 9) à 12 h 00 UTC. Plus fine que GeoColour
   (1 km, en blocs), mais en gris et terne ; VIIRS NOAA-20 (375 m, couleur, passage du jour) reste la
@@ -859,6 +861,57 @@ Revue complète du 16 décembre 2026 : réglages sans effet, textes faux, trous 
 - Tests : nouveaux tests pour les amis et le filtre, le militaire, l'heure du poste, la règle Photo,
   Sentinel-2 sans clé (cadre, fenêtres, emprise, meilleur passage, adresses, dates) et la tuile
   réellement vue sous un trou. Chaque test des amis et de la règle Photo échoue sur l'ancien code.
+
+Changement juste sur tous les continents (16 décembre 2026, mesuré sur de vrais passages)
+- Le réglage avait été fait sur Komé seule. Refait sur 18 sites de tous les biomes (désert, Sahel,
+  savane, forêt tropicale, montagne, neige), passage par passage, sur les images publiques de
+  Sentinel-2 (Planetary Computer, sans clé). Les mesures, avec l'identifiant de chaque scène, et
+  des planches avant / après sont dans docs/mesures-changement/. Défauts réels trouvés et corrigés :
+- LE DÉSERT ÉTAIT INVISIBLE. L'image « visual » que l'ESA publie en vraies couleurs s'arrête à 0,25
+  de réflectance (mesuré : 0,1007 par compte). Le 16 décembre : 100 % des pixels saturés à Kouri
+  Bougoudi (rouge médian 0,485), 97 % à Escondida, 85 % à Tasiast, 22 % à Essakane, 0,5 % à Komé.
+  Deux images blanches ne diffèrent en rien : Kouri donnait 0 ha à chaque passage. Le poste compare
+  maintenant les bandes elles-mêmes (rouge, vert, bleu) en réflectance de 0 à 0,65, avec le même
+  écart physique qu'avant (0,033) ; l'écran montre les deux passages étirés à la même échelle, et
+  le sable du Tibesti a enfin du relief au lieu d'un aplat blanc.
+- LE NDVI ÉTAIT FAUX. Les bandes brutes portent un décalage de 1000 (réflectance = compte × 0,0001
+  − 0,1, d'après chaque scène), que le calcul ignorait : 0,54 au lieu de 0,78 pour un couvert vert,
+  0,18 au lieu de 0,30 pour une savane sèche, prise pour du sol nu. Corrigé : (B08 − B04) /
+  (B08 + B04 − 2000). À Komé, la plus grande zone de sol nu changé entre les passages du 5 et du
+  15 décembre passe de 10,6 à 0,8 ha.
+- UN SITE À CHEVAL SUR DEUX TUILES n'avait jamais de scène entière (Tibesti, Essakane, Super Pit,
+  Bingham Canyon : 9 à 20 points du cadre sur 25). Les scènes d'un même passage (même satellite,
+  même jour) sont assemblées : 25 sur 25 ; à Kouri, jusqu'à 8 scènes.
+- NUAGES, OMBRES, NEIGE : la classification de scène de l'ESA (SCL) les masque, élargie de 500 m
+  autour des nuages et de leurs ombres ; un passage n'est pris que si 70 % du cadre est net, et un
+  cadre masqué à plus de 50 % ne conclut pas. Sans elle, la neige d'Oyu Tolgoi faisait 6 057 ha de
+  « sol nu changé ». Un voile de poussière (Arabie, 11 → 16 décembre) est retiré par normalisation
+  radiométrique relative ; sans elle, 28 % du cadre « changeait ».
+- CE QUE L'ESA NE VOIT PAS. À Kouri, le passage du 1er décembre porte des taches sombres (ombres de
+  nuages fins ou sable mouillé) que la classification n'a pas marquées (sol nu à 99,7 % sur 48 km) ;
+  à Escondida, un nuage blanc sur sol clair, non classé, fait 568 ha. Aucun masque instantané n'est
+  parfait sur sol clair. Parade des systèmes d'alerte professionnels : (1) une zone ne compte que si
+  elle diffère AUSSI du passage d'avant — l'ombre du seul passage précédent ne compte plus (Kouri,
+  1er → 6 décembre : 55,9 ha → 1,4 ha) ; (2) sur le passage le plus récent, la surveillance signale
+  « probable », et le passage suivant juge : « confirmé » si la zone tient, « levé » si elle a
+  disparu. Vérifié sur les vraies images : la zone de 52 ha du 1er décembre à Kouri est levée au
+  passage du 6 (1 % de ses pixels tiennent).
+- UN SEUIL UNIQUE NE VAUT PAS POUR TOUS : une mine qui travaille change à chaque passage (bassin à
+  résidus qui mouille et sèche, bords de fosse). Dès trois passages mesurés, un site ne signale
+  qu'au-delà de deux fois sa médiane habituelle, jamais sous le réglage (20 ha par défaut). Une
+  zone levée sort de l'habitude.
+- Mesures réelles, plus grande zone de sol nu changé, confirmée contre le passage d'avant (de la
+  plus ancienne paire à la plus récente) :
+    Komé (savane)            7 nov. → 15 déc. : 0 · 4,8 · 0,3 · 0 · 0,4 ha
+    Kouri Bougoudi (désert)  21 nov. → 16 déc. : 0 · 52 (probable, levé le 6 déc.) · 1,4 · 0 · 4 ha
+    Essakane (Sahel, mine)   8 nov. → 11 déc. : 13,5 · 6,5 · 8,7 · 5,3 · 42,2 ha
+    Tasiast (désert, mine)   7 nov. → 9 déc. : 20,9 · 50,6 · 90,9 · 11,4 · 88,8 ha
+  Une paire chacun : Hassi Messaoud 25,9 ha ; Kibali 38,8 ha (33 % masqué) ; Mahd adh Dhahab
+  57,8 ha (16 % masqué) ; Super Pit 54,7 ha (41 % masqué) ; Mt Whaleback 10,6 ha ; Escondida
+  549,7 ha « probable » (le nuage non classé du 13 décembre : le passage suivant juge) ; Geita 80 %
+  masqué, pas de conclusion. Sans passage assez net : Garzweiler (42 % net), Oyu Tolgoi (21 %,
+  neige), Grasberg (20 %), Bingham Canyon (27 %), sables bitumineux (25 %). Sans passage qui couvre
+  tout le cadre en 20 jours : Carajás, Mirny.
 
 Symbologie APP-6 et radar
 - Les pistes portent le cadre OTAN APP-6 (le cadre = l'affiliation ; ouvert en bas = aérien).
@@ -2086,12 +2139,19 @@ Imagerie Sentinel-2 (Copernicus) — Capteurs > Outils, couche « Sentinel-2 »
 
 Détection auto pour les sites (Capteurs > Changement > Sites surveillés)
 - CHANGEMENT AUTO : interrupteur « Surveillance changement auto (Sentinel-2) ». Le poste passe en
-  revue les sites (un toutes les 3 min), compare seul le dernier passage clair de chaque site au
-  précédent, et SONNE si une zone de SOL NU de plus du seuil réglable (en hectares, 20 par défaut) a
-  changé ; la végétation qui sèche ou reverdit ne sonne pas (NDVI). Une alerte par site et par
-  nouvelle paire de passages. C'est de la détection de CHANGEMENT (fosse, piste, bâtiment, engin),
-  PAS d'objet ni d'identité. Marche sans clé (scènes publiques datées) ; la clé Copernicus ne sert
-  qu'en repli, sans NDVI (toute zone changée compte alors).
+  revue les sites (un toutes les 3 min), compare seul le dernier passage net de chaque site au
+  précédent et à celui d'avant, et signale « CHANGEMENT PROBABLE » (alerte modérée) si une zone de
+  SOL NU qui diffère des deux dépasse le seuil du site : le réglage (en hectares, 20 par défaut), ou
+  deux fois ce que le site change d'habitude dès trois passages mesurés. Au passage suivant, la zone
+  est jugée : « CONFIRMÉ » (alerte élevée) si elle tient, « LEVÉ » (alerte faible) si elle a disparu
+  — une ombre, un nuage que l'ESA n'a pas vu, du sol mouillé. La végétation qui sèche ou reverdit
+  ne compte pas (NDVI), un cadre masqué à plus de 50 % ne conclut pas. C'est de la détection de
+  CHANGEMENT (fosse, piste, bâtiment, engin), PAS d'objet ni d'identité. Marche sans clé (scènes
+  publiques datées) ; la clé Copernicus ne sert qu'en repli, sans NDVI ni confirmation (toute zone
+  changée compte alors). L'habitude et les zones en attente sont gardées dans le navigateur du
+  poste. Vu en vrai le 16 décembre, seuil abaissé à 0,3 ha pour l'essai : « MODEREE · Changement
+  probable au site · Komé · 0,4 ha de sol nu ont changé au passage du 2026-12-15 contre celui du
+  2026-12-05 et celui du 2026-11-30 (Sentinel-2) · confirmé ou levé au passage suivant ».
 - PAR SITE : à l'ajout, « Intrusion aérienne armée » (on/off) et « Rayon alerte phénomènes (km) »
   propre au site (sinon défaut : feu 40 km, crue/séisme 200 km). Les badges « désarmé » / « alerte
   N km » le rappellent dans la liste.
@@ -2400,21 +2460,25 @@ Comparateur avant/après — Capteurs > onglet « Changement »
 - Pas de direct : un satellite ne repasse que tous les quelques jours. On ne traque pas une voiture
   qui roule ; on compare deux PASSAGES DATÉS du même périmètre. C'est pour ça qu'on lance des
   satellites : chaque passage est une date, et le changement se lit ENTRE deux dates.
-- Choisir un site minier et l'ÉCART, puis « Analyser le périmètre » : deux scènes Sentinel-2
-  10 m DATÉES du même cadre, avec leur NDVI. Écart « Passage précédent » (défaut, comme la
-  surveillance) : le dernier passage clair (≤ 10 % de nuages) qui couvre tout le cadre, et le
-  précédent, 4 à 30 jours avant. Écart « ~45 jours » : la scène la moins nuageuse des 20 derniers
-  jours contre celle d'une fenêtre de 20 jours finissant 45 jours avant ; la saison s'y mêle. Chaque
-  scène dit son satellite, son heure de prise et ses nuages (« Sentinel-2C · prise le 2026-12-15
-  09:14 UTC · nuages < 0,1 % sur la scène ») ; un site à cheval sur deux tuiles Sentinel-2 prend la
-  scène qui le couvre en entier. Le cadre a son vrai rayon au sol à toute latitude (avant : vrai à
-  l'équateur, 30 % trop petit à 45°). Un curseur (swipe) montre l'avant et l'après ; « Afficher le
-  changement » allume en ORANGE ce qui a changé sur le sol nu (fosse, piste, bâtiment, engin) et en
-  VERT PÂLE la végétation qui sèche ou reverdit, et la ligne dit les deux parts et les plus grandes
-  zones de sol nu en hectares. Komé, vu en vrai : passage précédent (5 → 15 déc.) 1,3 %, sol nu 1 %
-  (11,3, 5,6 et 5,3 ha), végétation 0,3 % ; ~45 jours (31 oct. → 15 déc.) 19,2 %, sol nu 2,1 %
-  (24,1, 11,7 et 8,1 ha), végétation 17,1 %. Les scènes publiques passent d'abord ; les composites
-  Copernicus, avec la clé, ne servent qu'en repli (sans NDVI, sans date de prise).
+- Choisir un site minier et l'ÉCART, puis « Analyser le périmètre » : deux PASSAGES Sentinel-2
+  10 m DATÉS du même cadre, avec leur NDVI et leur classification de scène. Écart « Passage
+  précédent » (défaut, comme la surveillance) : le dernier passage net (70 % du cadre au moins sans
+  nuage, ombre ni neige) et le précédent, 4 à 30 jours avant — plus celui d'avant, pour confirmer.
+  Écart « ~45 jours » : le dernier passage net contre un d'une fenêtre de 20 jours finissant
+  45 jours avant ; la saison s'y mêle, sans confirmation. Chaque passage dit son satellite, son heure
+  de prise, ses scènes assemblées et sa part nette (« Sentinel-2B · prise le 2026-12-16 09:33 UTC ·
+  8 scènes du passage assemblées · net à 100 % du cadre »). Le cadre a son vrai rayon au sol à toute
+  latitude. Les deux images sont étirées à la même échelle pour l'œil ; l'analyse compare la
+  réflectance. Un curseur (swipe) montre l'avant et l'après ; « Afficher le changement » allume en
+  ORANGE le sol nu changé et confirmé contre le passage d'avant (fosse, piste, bâtiment, engin), en
+  VERT PÂLE la végétation qui sèche ou reverdit, en BLEU-GRIS ce qui ne différait qu'au passage
+  précédent (passager), et la ligne dit les parts, la part masquée et les plus grandes zones de sol
+  nu en hectares. Vu en vrai le 16 décembre sur le serveur du poste : Kouri Bougoudi (11 → 16 déc.,
+  4 et 8 scènes assemblées) 4 ha, confirmé contre le passage du 6 ; Essakane (1er → 11 déc.)
+  42,2 ha, le bassin à résidus, 0,3 % passager ; Tasiast (2 → 9 déc.) 88,8 ha, 0,4 % passager ;
+  Geita, 79,5 % masqué : « trop masqué pour conclure ». Les scènes publiques
+  passent d'abord ; les composites Copernicus, avec la clé, ne servent qu'en repli (sans NDVI, sans
+  date de prise, sans confirmation).
 - Honnêteté : c'est une DIFFÉRENCE D'IMAGE, pas une détection d'objet ni une identification. À 10 m
   on lit une piste ou un carreau, jamais une voiture isolée ni un visage (comme Google montre la
   scène mais floute les plaques). Réception / lecture seule : le poste lit des images publiques, il

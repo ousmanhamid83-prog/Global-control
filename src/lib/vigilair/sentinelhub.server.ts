@@ -141,8 +141,16 @@ export async function sentinelTile(z: number, x: number, y: number): Promise<S2T
  * NDVI (gris, −1 → 0, +1 → 255) qui sépare la végétation du sol nu.
  */
 export type ChangeScene = {
+  /** L'image pour l'œil. */
   dataUrl: string;
+  /**
+   * L'image d'analyse, en réflectance de 0 à 0,65 (scènes publiques) : c'est elle qu'on compare.
+   * Absente (composites à clé), on compare l'image pour l'œil.
+   */
+  reflectanceUrl?: string;
   ndviUrl?: string;
+  /** La classification de scène de l'ESA (SCL, la classe en gris) : nuages, ombres, neige masqués. */
+  sclUrl?: string;
   from: string;
   to: string;
   label: string;
@@ -160,6 +168,11 @@ export type ChangePair =
       source: string;
       before: ChangeScene;
       after: ChangeScene;
+      /**
+       * Le passage d'avant `before` (scènes publiques, écart « suivant ») : un changement ne compte
+       * que s'il se voit aussi contre lui (change-diff.ts, confirmerContreAvant).
+       */
+      prior?: ChangeScene;
     }
   | { ok: false; configured: boolean; reason: string };
 

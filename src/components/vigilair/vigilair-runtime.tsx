@@ -7,7 +7,7 @@ import { IdleLock } from "@/components/vigilair/idle-lock";
 import { ChefSealHost } from "@/components/vigilair/chef-seal";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
-import { allBlobs, blobStats, classerChangement, diffHeatmap, foregroundDiff, frameHeading, hectares, isGlobalChange, mergeNearbyBlobs, presenceHint } from "@/lib/vigilair/change-diff";
+import { allBlobs, blobStats, classerChangement, foregroundDiff, frameHeading, hectares, isGlobalChange, mergeNearbyBlobs, mesurerPassages, partQuiTient, presenceHint, reglageDiff, seuilDuSite } from "@/lib/vigilair/change-diff";
 import { createRing, medianBackground, pushLuma, type FrameRing } from "@/lib/vigilair/motion-bg";
 import {
   blendSignature,
@@ -624,17 +624,29 @@ function SensorWatch() {
   return null;
 }
 
+type ZonePx = { x0: number; y0: number; x1: number; y1: number };
+
+/** Ce que la surveillance lit d'un site au dernier passage. */
+type VuSite = {
+  /** La plus grande zone de sol nu changé, confirmée contre le passage d'avant (ha). */
+  ha: number;
+  /** Les jours du passage précédent, du récent, et du passage d'avant s'il y en a un. */
+  avant: string;
+  apres: string;
+  contre: string | null;
+  zone: ZonePx | null;
+  /** Une zone apparue au passage précédent tient-elle au récent ? null si on ne peut pas juger. */
+  juger: (zone: ZonePx) => { part: number; jugeable: number } | null;
+};
+
 /**
  * Scanne un site : la plus grande zone de SOL NU qui a changé entre le dernier passage Sentinel-2
- * clair et le précédent, en hectares, et les deux dates. Le NDVI écarte la végétation qui sèche ou
+ * net et le précédent, CONFIRMÉE contre le passage d'avant (une ombre ou un nuage du seul passage
+ * précédent ne compte pas), en hectares, et les dates. Le NDVI écarte la végétation qui sèche ou
  * reverdit ; sans NDVI (repli sur les composites Copernicus), toute zone changée compte. null si
- * pas de paire.
+ * pas de paire, ou si moins de la moitié du cadre est comparable.
  */
-async function scanSiteChange(
-  lat: number,
-  lon: number,
-  radiusKm: number,
-): Promise<{ ha: number; avant: string; apres: string } | null> {
+async function scanSiteChange(lat: number, lon: number, radiusKm: number): Promise<VuSite | null> {
   const pair = await fetchChangePair({ data: { lat, lon, radiusKm, ecart: "suivant" } });
   if (!pair.ok) return null;
   const px = pair.px;
@@ -649,27 +661,112 @@ async function scanSiteChange(
     ctx.drawImage(img, 0, 0, px, px);
     return ctx.getImageData(0, 0, px, px).data;
   };
-  const b = await pixels(pair.before.dataUrl);
-  const a = await pixels(pair.after.dataUrl);
-  const nb = pair.before.ndviUrl ? await pixels(pair.before.ndviUrl) : null;
-  const na = pair.after.ndviUrl ? await pixels(pair.after.ndviUrl) : null;
-  const zones =
-    nb && na
-      ? classerChangement(b, a, nb, na, px, px, { threshold: 34 }).zonesSol
-      : allBlobs(diffHeatmap(b, a, px, px, { threshold: 34, mask: true }).mask!, px, px, 4).sort(
-          (x, y) => y.area - x.area,
-        );
+  // La réflectance si le service la donne (scènes publiques), sinon l'image pour l'œil.
+  const reflectance = Boolean(pair.before.reflectanceUrl && pair.after.reflectanceUrl);
+  const passage = async (sc: typeof pair.after) => ({
+    img: await pixels(sc.reflectanceUrl ?? sc.dataUrl),
+    ndvi: sc.ndviUrl ? await pixels(sc.ndviUrl) : null,
+    scl: sc.sclUrl ? await pixels(sc.sclUrl) : undefined,
+  });
+  const ancien = await passage(pair.before);
+  const recent = await passage(pair.after);
+  const avant = pair.prior?.reflectanceUrl ? await passage(pair.prior) : null;
+  const { classe, brut, contreAvant } = mesurerPassages(ancien, recent, avant, px, px, reflectance);
+  // Moins de la moitié du cadre comparable aux deux dates (nuages, ombres, neige) : on ne conclut
+  // pas, on ne sonne pas.
+  if (classe && classe.masqueFrac > 0.5) return null;
+  const zones = classe
+    ? classe.zonesSol
+    : allBlobs(brut.mask!, px, px, 4).sort((x, y) => y.area - x.area);
+  const z = zones[0];
   return {
-    ha: Math.round(hectares(zones[0]?.area ?? 0, pair.mpp) * 10) / 10,
+    ha: Math.round(hectares(z?.area ?? 0, pair.mpp) * 10) / 10,
     avant: pair.before.from,
     apres: pair.after.from,
+    contre: avant ? (pair.prior?.from ?? null) : null,
+    zone: z ? { x0: z.x0, y0: z.y0, x1: z.x1, y1: z.y1 } : null,
+    juger: (zone) => {
+      if (!avant?.ndvi || !ancien.ndvi || !contreAvant) return null;
+      // La zone est apparue entre le passage d'avant et le précédent ; tient-elle au récent ?
+      const apparu = classerChangement(avant.img, ancien.img, avant.ndvi, ancien.ndvi, px, px, {
+        ...reglageDiff(reflectance),
+        sclAvant: avant.scl,
+        sclApres: ancien.scl,
+      });
+      return partQuiTient(apparu, contreAvant, zone, px);
+    },
   };
 }
 
 /**
- * Surveillance CHANGEMENT auto : passe en revue les sites (miniers + ajoutés), un par tick, compare
- * seul le dernier passage Sentinel-2 clair au précédent et SONNE si une zone de sol nu de plus de
- * `seuil` hectares a changé. Détection de CHANGEMENT, pas d'objet ni d'identité.
+ * Ce que chaque site change d'habitude, d'un passage à l'autre : la plus grande zone de sol nu
+ * changé (ha) de ses dernières paires, gardée dans ce navigateur (12 au plus par site). Illisible
+ * ou indisponible : rien, et le seuil réglé s'applique seul.
+ */
+const CLE_HABITUEL = "vigilair-changement-habituel";
+type Habituel = Record<string, { apres: string; ha: number }[]>;
+function lireHabituel(): Habituel {
+  try {
+    const j = JSON.parse(localStorage.getItem(CLE_HABITUEL) ?? "{}") as Habituel;
+    return j && typeof j === "object" ? j : {};
+  } catch {
+    return {};
+  }
+}
+function noterHabituel(site: string, apres: string, ha: number): void {
+  try {
+    const h = lireHabituel();
+    const l = (h[site] ?? []).filter((x) => x.apres !== apres);
+    l.push({ apres, ha });
+    h[site] = l.slice(-12);
+    localStorage.setItem(CLE_HABITUEL, JSON.stringify(h));
+  } catch {
+    /* stockage plein ou interdit : la mesure reste valable, seule l'habitude manque */
+  }
+}
+
+/** Une mesure levée (ombre, nuage non classé) ne dit rien de l'habitude du site : on l'oublie. */
+function oublierHabituel(site: string, apres: string): void {
+  try {
+    const h = lireHabituel();
+    if (!h[site]) return;
+    h[site] = h[site].filter((x) => x.apres !== apres);
+    localStorage.setItem(CLE_HABITUEL, JSON.stringify(h));
+  } catch {
+    /* stockage interdit : l'habitude garde la mesure */
+  }
+}
+
+/**
+ * Les zones PROBABLES en attente de leur passage suivant, une par site : le jour où elle est
+ * apparue, sa surface, sa boîte en pixels du cadre. Gardées dans ce navigateur.
+ */
+const CLE_ATTENTE = "vigilair-changement-attente";
+type Attente = { apres: string; ha: number; zone: ZonePx };
+function lireAttentes(): Record<string, Attente> {
+  try {
+    const j = JSON.parse(localStorage.getItem(CLE_ATTENTE) ?? "{}") as Record<string, Attente>;
+    return j && typeof j === "object" ? j : {};
+  } catch {
+    return {};
+  }
+}
+function noterAttente(site: string, a: Attente | null): void {
+  try {
+    const t = lireAttentes();
+    if (a) t[site] = a;
+    else delete t[site];
+    localStorage.setItem(CLE_ATTENTE, JSON.stringify(t));
+  } catch {
+    /* stockage interdit : la zone ne sera pas jugée au passage suivant */
+  }
+}
+
+/**
+ * Surveillance CHANGEMENT auto : passe en revue les sites (miniers + ajoutés), un toutes les 3 min,
+ * compare le dernier passage Sentinel-2 net au précédent et à celui d'avant, et signale PROBABLE une
+ * zone de sol nu au-dessus du seuil du site ; au passage suivant, CONFIRMÉ ou LEVÉ. Détection de
+ * CHANGEMENT, pas d'objet ni d'identité.
  */
 function ChangeWatch() {
   const on = useVigilair((s) => s.changeWatch);
@@ -698,24 +795,72 @@ function ChangeWatch() {
         vu = null;
       }
       if (dead || vu == null) return;
-      if (vu.ha >= threshold) {
+      const alerte = (cle: string, level: "faible" | "moderee" | "elevee", title: string, body: string) => {
+        if (lastAlert.current.has(cle)) return;
+        lastAlert.current.set(cle, Date.now());
+        pushAlert({
+          id: `site-change-${site.id}-${Date.now()}`,
+          trackId: "",
+          at: Date.now(),
+          level,
+          title,
+          body,
+          acked: false,
+          lat: site.lat,
+          lon: site.lon,
+        });
+      };
+      const ha = (x: number) => `${x.toLocaleString("fr-FR")} ha`;
+      // 1) La zone probable du passage d'avant se juge au passage suivant : elle tient (fosse,
+      //    piste, bâtiment) ou elle a disparu (ombre, nuage non classé, sol mouillé, poussière).
+      const attente = lireAttentes()[site.id];
+      if (attente && attente.apres === vu.avant) {
+        noterAttente(site.id, null);
+        const j = vu.juger(attente.zone);
+        const cle = `${site.id}:juge:${attente.apres}`;
+        if (j && j.jugeable >= 0.25 && j.part >= 0.5)
+          alerte(
+            cle,
+            "elevee",
+            "Changement confirmé au site",
+            `${site.name} · la zone de ${ha(attente.ha)} apparue au passage du ${attente.apres} est toujours là au passage du ${vu.apres} (${Math.round(j.part * 100)} % de ses pixels, Sentinel-2) · ouvrir le comparateur avant/après`,
+          );
+        else if (j && j.jugeable >= 0.25) {
+          oublierHabituel(site.id, attente.apres);
+          alerte(
+            cle,
+            "faible",
+            "Changement levé au site",
+            `${site.name} · la zone de ${ha(attente.ha)} du passage du ${attente.apres} a disparu au passage du ${vu.apres} : passagère (ombre, nuage non classé, sol mouillé, poussière)`,
+          );
+        } else
+          alerte(
+            cle,
+            "faible",
+            "Changement non jugé au site",
+            `${site.name} · la zone de ${ha(attente.ha)} du passage du ${attente.apres} n'a pas pu être jugée au passage du ${vu.apres} (trop masqué) · à revoir au comparateur`,
+          );
+      } else if (attente && attente.apres < vu.avant) {
+        // Plus jugeable : un passage net a manqué entre-temps.
+        noterAttente(site.id, null);
+      }
+      // 2) Le passage récent : une zone de sol nu, confirmée contre le passage d'avant, au-dessus du
+      //    seuil du site (le réglage, ou deux fois ce qu'il change d'habitude) est PROBABLE ; le
+      //    passage suivant la confirme ou la lève.
+      const habituel = (lireHabituel()[site.id] ?? []).filter((x) => x.apres !== vu.apres).map((x) => x.ha);
+      const seuil = seuilDuSite(threshold, habituel);
+      noterHabituel(site.id, vu.apres, vu.ha);
+      if (vu.ha >= seuil && vu.zone) {
         // Une alerte par site et par paire de passages : la même paire revient à chaque tour tant
-        // qu'aucun nouveau passage clair n'est arrivé (tous les 2 à 5 jours) ; elle ne resonne pas.
+        // qu'aucun nouveau passage net n'est arrivé (tous les 2 à 5 jours) ; elle ne resonne pas.
         const cle = `${site.id}:${vu.avant}:${vu.apres}`;
-        if (!lastAlert.current.has(cle)) {
-          lastAlert.current.set(cle, Date.now());
-          pushAlert({
-            id: `site-change-${site.id}-${Date.now()}`,
-            trackId: "",
-            at: Date.now(),
-            level: "elevee",
-            title: "Changement détecté au site",
-            body: `${site.name} · ${vu.ha.toLocaleString("fr-FR")} ha de sol nu ont changé entre les passages du ${vu.avant} et du ${vu.apres} (Sentinel-2) · ouvrir le comparateur avant/après`,
-            acked: false,
-            lat: site.lat,
-            lon: site.lon,
-          });
-        }
+        if (!lastAlert.current.has(cle)) noterAttente(site.id, { apres: vu.apres, ha: vu.ha, zone: vu.zone });
+        alerte(
+          cle,
+          "moderee",
+          "Changement probable au site",
+          `${site.name} · ${ha(vu.ha)} de sol nu ont changé au passage du ${vu.apres} contre celui du ${vu.avant}${vu.contre ? ` et celui du ${vu.contre}` : ""} (Sentinel-2)${seuil > threshold ? ` · d'habitude ${ha(seuil / 2)}` : ""} · confirmé ou levé au passage suivant · ouvrir le comparateur avant/après`,
+        );
       }
     };
     const first = window.setTimeout(() => void scan(), 8000);

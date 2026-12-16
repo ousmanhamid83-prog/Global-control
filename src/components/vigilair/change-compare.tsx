@@ -3,7 +3,7 @@ import { GitCompare, Loader2, MapPin, Plus, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { classerChangement, diffHeatmap, hectares } from "@/lib/vigilair/change-diff";
+import { hectares, mesurerPassages } from "@/lib/vigilair/change-diff";
 import { CapteursSol } from "@/components/vigilair/capteurs-sol";
 import { DronesReglages } from "@/components/vigilair/drones-reglages";
 import { addDrone, discoverOnvifClient, dronesSnapshot, dronesServerSnapshot, registerCamerasClient, removeDrone, scanRangeClient, scanSourceClient, setDroneRule, setDroneZones, sourceZones, subscribeDrones } from "@/lib/vigilair/drones";
@@ -480,8 +480,8 @@ function SiteManager() {
         </label>
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <span>
-            Le poste compare seul le dernier passage clair de chaque site au précédent, et sonne si une
-            zone de sol nu de plus de
+            Le poste compare seul le dernier passage net de chaque site au précédent et à celui
+            d'avant, et signale « probable » une zone de sol nu de plus de
           </span>
           <Input
             data-site="threshold"
@@ -493,14 +493,20 @@ function SiteManager() {
               if (Number.isFinite(n)) setChangeThreshold(n);
             }}
           />
-          <span>ha a changé.</span>
+          <span>ha qui a changé contre les deux.</span>
         </div>
         <p className="text-[11px] text-muted-foreground">
-          Détection de CHANGEMENT (fosse, piste, bâtiment, engin), pas d'objet ni d'identité. Le NDVI
-          écarte la végétation qui sèche ou reverdit : à Komé, de fin octobre à mi-décembre, elle
-          faisait 19 % de « changement ». Mesuré entre deux passages clairs en saison sèche (5 → 15
-          décembre) : 11 ha au plus de champs et de sol qui sèche ; 20 ha par défaut restent au-dessus.
-          Une alerte par site et par nouveau passage. Un site toutes les 3 min.
+          Détection de CHANGEMENT (fosse, piste, bâtiment, engin), pas d'objet ni d'identité, sur
+          tout continent : les scènes du même passage assemblées ; la réflectance des bandes, que le
+          sable clair ne sature pas ; nuages, ombres et neige masqués (classification de l'ESA, 500 m
+          autour) ; un voile de poussière corrigé ; la végétation écartée (NDVI). Une ombre ou un
+          nuage que l'ESA n'a pas vu sur le seul passage précédent ne compte pas ; sur le passage
+          récent, le passage suivant juge : « confirmé » si la zone tient, « levé » si elle a disparu.
+          Mesuré sur de vrais passages : Komé et Kouri 0 à 4,8 ha d'un passage à l'autre (à Kouri,
+          une ombre de 52 ha le 1er décembre, levée le 6) ; mines actives (bassins à résidus,
+          fosses) 5 à 91 ha. Dès trois passages mesurés, un site ne
+          signale qu'au-delà de deux fois ce qu'il change d'habitude. Un cadre masqué à plus de 50 %
+          ne conclut pas. Un site toutes les 3 min.
         </p>
       </div>
 
@@ -1243,7 +1249,12 @@ export function ChangeCompare() {
     brut: number;
     sol: number | null;
     veg: number | null;
+    masque: number | null;
     zonesHa: number[];
+    /** Part de sol nu « changé » seulement au passage précédent (ombre, nuage non classé...). */
+    passagers: number | null;
+    /** Le jour du passage d'avant, contre lequel le changement est confirmé. */
+    contre: string | null;
   } | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -1279,22 +1290,33 @@ export function ChangeCompare() {
           octx.drawImage(img, 0, 0, px, px);
           return octx.getImageData(0, 0, px, px).data;
         };
-        const b = await pixels(pair.before.dataUrl);
-        const a = await pixels(pair.after.dataUrl);
-        const nb = pair.before.ndviUrl ? await pixels(pair.before.ndviUrl) : null;
-        const na = pair.after.ndviUrl ? await pixels(pair.after.ndviUrl) : null;
+        // La réflectance si le service la donne (scènes publiques), sinon l'image pour l'œil.
+        const reflectance = Boolean(pair.before.reflectanceUrl && pair.after.reflectanceUrl);
+        const passage = async (sc: typeof pair.after) => ({
+          img: await pixels(sc.reflectanceUrl ?? sc.dataUrl),
+          ndvi: sc.ndviUrl ? await pixels(sc.ndviUrl) : null,
+          scl: sc.sclUrl ? await pixels(sc.sclUrl) : undefined,
+        });
+        const ancien = await passage(pair.before);
+        const recent = await passage(pair.after);
+        const avant = pair.prior?.reflectanceUrl ? await passage(pair.prior) : null;
         if (!alive) return;
-        // Avec le NDVI des deux passages : le sol nu (orange) séparé de la végétation (vert pâle).
-        const classe = nb && na ? classerChangement(b, a, nb, na, px, px, { threshold: 34 }) : null;
-        const res = classe ?? diffHeatmap(b, a, px, px, { threshold: 34 });
+        // Avec le NDVI et la classification de l'ESA : le sol nu (orange) séparé de la végétation
+        // (vert pâle), nuages, ombres et neige masqués (rien), et ce qui ne se voit pas contre le
+        // passage d'avant, passager (bleu-gris).
+        const { classe, brut } = mesurerPassages(ancien, recent, avant, px, px, reflectance);
+        const res = classe ?? brut;
         const pct = (x: number) => Math.round(x * 1000) / 10;
         setMesure({
           brut: pct(res.changedFrac),
           sol: classe ? pct(classe.solFrac) : null,
           veg: classe ? pct(classe.vegFrac) : null,
+          masque: classe && recent.scl && ancien.scl ? pct(classe.masqueFrac) : null,
           zonesHa: classe
             ? classe.zonesSol.slice(0, 3).map((z) => Math.round(hectares(z.area, pair.mpp) * 10) / 10)
             : [],
+          passagers: classe && avant ? pct(classe.passagersFrac) : null,
+          contre: avant && pair.prior ? pair.prior.from : null,
         });
         const canvas = canvasRef.current;
         if (canvas) {
@@ -1476,10 +1498,20 @@ export function ChangeCompare() {
                   {mesure.sol != null ? (
                     <>
                       {" "}— sur sol nu (orange) <strong className="text-fg">{pourcent(mesure.sol)}</strong>
+                      {mesure.contre ? `, confirmé contre le passage du ${mesure.contre}` : ""}
                       {mesure.zonesHa.length
                         ? `, plus grandes zones ${mesure.zonesHa.map((h) => `${h.toLocaleString("fr-FR")}\u00a0ha`).join(", ")}`
                         : ""}
+                      {mesure.passagers != null && mesure.passagers > 0
+                        ? ` ; passager (bleu-gris : seul le passage précédent différait — ombre, nuage non classé, sol mouillé) ${pourcent(mesure.passagers)}`
+                        : ""}
                       {" "};{" "}végétation qui sèche ou reverdit (vert pâle) {pourcent(mesure.veg ?? 0)}
+                      {mesure.masque != null
+                        ? ` ; masqué (nuages, ombres, neige) ${pourcent(mesure.masque)} du cadre`
+                        : ""}
+                      {mesure.masque != null && mesure.masque > 50
+                        ? " — trop masqué pour conclure, la surveillance ne sonne pas"
+                        : ""}
                     </>
                   ) : (
                     " (sans NDVI : végétation et sol mêlés)"

@@ -4,15 +4,24 @@ import {
   allBlobs,
   blobStats,
   classerChangement,
+  confirmerContreAvant,
   diffHeatmap,
-  hectares,
-  NDVI_SOL,
-  ndviDuPixel,
   foregroundDiff,
   frameHeading,
+  hectares,
   isGlobalChange,
+  MARGE_NUAGE_PX,
+  masqueComparaison,
   mergeNearbyBlobs,
+  mesurerPassages,
+  NDVI_SOL,
+  ndviDuPixel,
+  normaliserAvant,
+  partQuiTient,
   presenceHint,
+  reglageDiff,
+  SEUIL_REFLECTANCE,
+  seuilDuSite,
 } from "./change-diff.ts";
 import { createRing, medianBackground, pushLuma } from "./motion-bg.ts";
 
@@ -338,4 +347,240 @@ test("les zones de sol nu changé, de la plus grande à la plus petite, et leur 
   // À 25 m par pixel (cadre de 16 km sur 640 px), 9 px = 0,5625 ha ; 320 px = 20 ha.
   assert.equal(hectares(9, 25), 0.5625);
   assert.equal(hectares(320, 25), 20);
+});
+
+/** Une classification de scène rendue en gris : la classe, alpha 0 pour « sans donnée ». */
+function scl(w: number, h: number, classe: number): Uint8ClampedArray {
+  const a = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < w * h; i++) a.set([classe, classe, classe, classe === 0 ? 0 : 255], i * 4);
+  return a;
+}
+
+test("la classification de l'ESA masque nuages, ombres et neige, et reconnaît la végétation", () => {
+  // Une ligne de 24 pixels : le nuage et son ombre à gauche (0–1), leur marge de 4 px (2–5), la
+  // neige (8), une zone sombre (10), un vide (12) ; plus loin, la végétation (16), le sol (18–19).
+  const w = 24;
+  const h = 1;
+  const avant = fill(w, h, 100, 100, 100);
+  const apres = fill(w, h, 100, 100, 100);
+  for (const x of [0, 1, 2, 3, 4, 5, 8, 10, 12, 16, 18, 19]) apres.set([210, 200, 180, 255], x * 4);
+  const nAvant = ndviGris(w, h, 0.05);
+  const nApres = ndviGris(w, h, 0.05);
+  const sA = scl(w, h, 5);
+  const sB = scl(w, h, 5);
+  sA.set([9, 9, 9, 255], 0); // nuage dense au premier passage
+  sB.set([3, 3, 3, 255], 4); // ombre de nuage au second
+  sB.set([11, 11, 11, 255], 8 * 4); // neige
+  sA.set([2, 2, 2, 255], 10 * 4); // zone sombre (ombre du relief)
+  sA.set([0, 0, 0, 0], 12 * 4); // sans donnée dans la classification
+  sB.set([4, 4, 4, 255], 16 * 4); // végétation selon l'ESA, même si le NDVI dit sol
+  const r = classerChangement(avant, apres, nAvant, nApres, w, h, {
+    threshold: 30,
+    sclAvant: sA,
+    sclApres: sB,
+    margeNuage: 4,
+  });
+  assert.equal(r.compared, 24);
+  // Masqués : 0–5 (nuage, ombre et leur marge de 4 px), 8, 10, 12 : 9 pixels.
+  assert.equal(r.masqueFrac, 9 / 24);
+  assert.equal(r.solFrac, 2 / 15, "18 et 19, sol nu aux deux dates, sur 15 comparables");
+  assert.equal(r.vegFrac, 1 / 15, "16, végétation selon l'ESA");
+  for (const x of [0, 1, 2, 3, 4, 5, 8, 10, 12]) assert.equal(r.overlay[x * 4 + 3], 0, `${x} éteint`);
+  assert.equal(r.overlay[16 * 4 + 3], 70, "végétation en vert pâle");
+  assert.equal(r.overlay[18 * 4 + 3], 150, "sol nu en orange");
+});
+
+test("la marge autour des nuages et des ombres : carrée, pas autour de la neige ; 500 m par défaut", () => {
+  const w = 15;
+  const h = 15;
+  const sA = scl(w, h, 5);
+  const sB = scl(w, h, 5);
+  sA.set([8, 8, 8, 255], (7 * w + 7) * 4); // un nuage au centre
+  sB.set([11, 11, 11, 255], 0); // de la neige dans un coin : masquée, sans marge
+  const m = masqueComparaison(sA, sB, w, h, 4);
+  const masque = (x: number, y: number) => m[y * w + x];
+  assert.equal(masque(7, 7), 1);
+  assert.equal(masque(3, 7), 1);
+  assert.equal(masque(11, 11), 1, "la marge est carrée");
+  assert.equal(masque(2, 7), 0, "à 5 px, hors de la marge");
+  assert.equal(masque(0, 0), 1, "la neige elle-même");
+  assert.equal(masque(1, 0), 0, "pas de marge autour de la neige");
+  assert.equal(MARGE_NUAGE_PX, 20, "20 px de 25 m : 500 m");
+  assert.equal(masqueComparaison(sA, sB, w, h)[0 * w + 14], 1, "par défaut, tout le petit cadre");
+  assert.equal(masqueComparaison(sA, sB, w, h, 0)[3 * w + 7], 0, "marge 0 : le nuage seul");
+});
+
+test("un voile de poussière sur tout le cadre disparaît, la fosse locale reste", () => {
+  // Une scène texturée (la roche), puis la même sous un voile : contraste divisé par 2, teinte
+  // décalée vers le bleu (mesuré en Arabie, bleu moyen de 63 à 105) ; et une fosse claire de 6 × 6.
+  const w = 40;
+  const h = 40;
+  const roche = (x: number, y: number) => 60 + ((x * 37 + y * 91) % 120);
+  const avant = new Uint8ClampedArray(w * h * 4);
+  const apres = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const v = roche(x, y);
+      avant.set([v + 40, v, v - 40, 255], (y * w + x) * 4);
+      const voile = (u: number) => Math.round(u / 2 + 70);
+      apres.set([voile(v + 40), voile(v) + 10, voile(v - 40) + 40, 255], (y * w + x) * 4);
+    }
+  }
+  for (let y = 10; y < 16; y++) for (let x = 10; x < 16; x++) apres.set([255, 250, 240, 255], (y * w + x) * 4);
+  const nGris = ndviGris(w, h, 0.05);
+  const r = classerChangement(avant, apres, nGris, nGris, w, h, { threshold: 34 });
+  assert.deepEqual(
+    r.zonesSol.map((z) => z.area),
+    [36],
+    "la fosse seule : 6 × 6 pixels",
+  );
+  // Sans normalisation, le voile seul aurait allumé une large part du cadre.
+  const brut = diffHeatmap(avant, apres, w, h, { threshold: 34 });
+  assert.ok(brut.changedFrac > 0.3, `brut ${brut.changedFrac}`);
+  // L'avant normalisé a la médiane et l'écart de l'après, bande par bande.
+  const norm = normaliserAvant(avant, apres, null, w, h);
+  assert.ok(Math.abs(norm[(20 * w + 20) * 4]! - apres[(20 * w + 20) * 4]!) <= 3);
+});
+
+test("tout masqué (un cadre sous la neige) : aucune part inventée", () => {
+  const r = classerChangement(
+    fill(2, 2, 100, 100, 100),
+    fill(2, 2, 220, 220, 220),
+    ndviGris(2, 2, 0),
+    ndviGris(2, 2, 0),
+    2,
+    2,
+    { sclAvant: scl(2, 2, 11), sclApres: scl(2, 2, 11) },
+  );
+  assert.equal(r.masqueFrac, 1);
+  assert.equal(r.solFrac, 0);
+  assert.equal(r.vegFrac, 0);
+  assert.equal(r.changedFrac, 0);
+});
+
+test("le seuil d'un site : le réglage, puis deux fois sa médiane habituelle dès trois passages", () => {
+  // Un site calme (Komé, mesuré : 10,6 ha au plus) garde le seuil réglé.
+  assert.equal(seuilDuSite(20, []), 20);
+  assert.equal(seuilDuSite(20, [10.6, 4.8]), 20, "moins de trois passages : le réglage");
+  assert.equal(seuilDuSite(20, [10.6, 4.8, 4.8]), 20);
+  // Une mine qui travaille (Tasiast, mesuré : 79,8 ha en sept jours) : deux fois sa médiane.
+  assert.equal(seuilDuSite(20, [79.8, 60, 70]), 140);
+  assert.equal(seuilDuSite(20, [50, 60, 70, 80]), 130, "médiane d'un nombre pair");
+  assert.equal(seuilDuSite(150, [50, 60, 70]), 150, "jamais sous le réglage du chef");
+});
+
+test("le réglage de la différence sur la réflectance : le même écart physique que 34 sur l'image « visual » de l'ESA", () => {
+  // Mesuré : image « visual » ≈ 0,1007 par compte, soit 1007 par unité de réflectance ;
+  // l'image d'analyse rend 0 à 0,65 sur 0 à 255, soit 392,3 par unité.
+  const visuel = 34 / 1007;
+  const analyse = SEUIL_REFLECTANCE / (255 / 0.65);
+  assert.ok(Math.abs(analyse - visuel) / visuel < 0.03, `${analyse} contre ${visuel}`);
+  assert.deepEqual(reglageDiff(true), { threshold: 13, noData: 3 });
+  assert.deepEqual(reglageDiff(false), { threshold: 34, noData: 24 });
+});
+
+test("le sable clair, invisible sur une image saturée, se voit en réflectance", () => {
+  // Deux pixels de sable : rouge 0,48 puis 0,40 de réflectance (une piste qui fonce). Sur l'image
+  // « visual », tout ce qui dépasse 0,25 vaut 255 : aucune différence. En réflectance : 31 sur 255.
+  const visuel = (r: number) => Math.min(255, Math.round(r * 1007 + 4));
+  const analyse = (r: number) => Math.round((r / 0.65) * 255);
+  const px = (v: number) => new Uint8ClampedArray([v, v, v, 255]);
+  const avantV = px(visuel(0.48));
+  const apresV = px(visuel(0.4));
+  assert.equal(diffHeatmap(avantV, apresV, 1, 1, reglageDiff(false)).changedFrac, 0);
+  const avantA = px(analyse(0.48));
+  const apresA = px(analyse(0.4));
+  assert.equal(diffHeatmap(avantA, apresA, 1, 1, reglageDiff(true)).changedFrac, 1);
+});
+
+// Trois passages d'un cadre de sable clair 20 × 20 (réflectance de Kouri : 188, 135, 88 sur 255).
+// Une tache sombre (ombre, sable mouillé) en haut à gauche, une fosse en bas à droite.
+const COTE = 20;
+const SABLE = [188, 135, 88];
+function passage(taches: { x0: number; y0: number; couleur: number[] }[]) {
+  const rgba = new Uint8ClampedArray(COTE * COTE * 4);
+  for (let i = 0; i < COTE * COTE; i++) rgba.set([...SABLE, 255], i * 4);
+  for (const t of taches)
+    for (let y = t.y0; y < t.y0 + 3; y++)
+      for (let x = t.x0; x < t.x0 + 3; x++) rgba.set([...t.couleur, 255], (y * COTE + x) * 4);
+  return rgba;
+}
+const OMBRE = { x0: 2, y0: 2, couleur: [100, 70, 45] };
+const FOSSE = { x0: 14, y0: 14, couleur: [90, 80, 70] };
+const solNu = () => {
+  const g = new Uint8ClampedArray(COTE * COTE * 4);
+  for (let i = 0; i < COTE * COTE; i++) g.set([134, 134, 134, 255], i * 4); // NDVI 0,05
+  return g;
+};
+const scl5 = () => {
+  const g = new Uint8ClampedArray(COTE * COTE * 4);
+  for (let i = 0; i < COTE * COTE; i++) g.set([5, 5, 5, 255], i * 4); // sol nu, d'après l'ESA
+  return g;
+};
+const classer = (avant: Uint8ClampedArray, apres: Uint8ClampedArray) =>
+  classerChangement(avant, apres, solNu(), solNu(), COTE, COTE, {
+    ...reglageDiff(true),
+    sclAvant: scl5(),
+    sclApres: scl5(),
+  });
+
+test("confirmé contre le passage d'avant : la fosse compte, l'ombre du passage précédent est passagère", () => {
+  const p2 = passage([]);
+  const p1 = passage([OMBRE]); // l'image anormale (Kouri, 1er décembre 2026)
+  const p0 = passage([FOSSE]);
+  const recent = classer(p1, p0);
+  assert.equal(recent.zonesSol.length, 2, "sans confirmation : l'ombre et la fosse");
+  const c = confirmerContreAvant(recent, classer(p2, p0), COTE, COTE);
+  assert.equal(c.zonesSol.length, 1);
+  assert.equal(c.zonesSol[0]!.area, 9);
+  assert.ok(c.zonesSol[0]!.x0 >= 14, "la zone qui reste est la fosse");
+  assert.equal(c.solFrac, 9 / 400);
+  assert.equal(c.passagersFrac, 9 / 400);
+  // L'ombre est teintée bleu-gris, la fosse reste orange.
+  assert.deepEqual([...c.overlay.slice((3 * COTE + 3) * 4, (3 * COTE + 3) * 4 + 4)], [150, 175, 215, 120]);
+  assert.deepEqual([...c.overlay.slice((15 * COTE + 15) * 4, (15 * COTE + 15) * 4 + 4)], [255, 64, 0, 150]);
+});
+
+test("confirmé contre le passage d'avant : un pixel qu'on ne peut pas juger (nuage avant) compte", () => {
+  const p2 = passage([]);
+  const p0 = passage([FOSSE]);
+  const sclNuage = scl5();
+  for (let y = 10; y < COTE; y++) for (let x = 10; x < COTE; x++) sclNuage.set([9, 9, 9, 255], (y * COTE + x) * 4);
+  const avant = classerChangement(p2, p0, solNu(), solNu(), COTE, COTE, {
+    ...reglageDiff(true),
+    sclAvant: sclNuage,
+    sclApres: scl5(),
+    margeNuage: 0,
+  });
+  assert.equal(avant.comparable[15 * COTE + 15], 0, "la fosse était sous un nuage au passage d'avant");
+  const c = confirmerContreAvant(classer(passage([]), p0), avant, COTE, COTE);
+  assert.equal(c.zonesSol[0]?.area, 9, "faute de pouvoir la juger, elle compte");
+});
+
+test("au passage suivant : une fosse apparue tient, une ombre se lève", () => {
+  const p2 = passage([]);
+  // La fosse est apparue au passage précédent et tient au récent.
+  const fosse = partQuiTient(classer(p2, passage([FOSSE])), classer(p2, passage([FOSSE])), { x0: 14, y0: 14, x1: 16, y1: 16 }, COTE);
+  assert.deepEqual(fosse, { part: 1, jugeable: 1 });
+  // L'ombre du passage précédent a disparu au récent.
+  const ombre = partQuiTient(classer(p2, passage([OMBRE])), classer(p2, passage([])), { x0: 2, y0: 2, x1: 4, y1: 4 }, COTE);
+  assert.deepEqual(ombre, { part: 0, jugeable: 1 });
+});
+
+test("la mesure d'un site : confirmée s'il y a un passage d'avant, brute sans NDVI", () => {
+  const vu = (img: Uint8ClampedArray) => ({ img, ndvi: solNu(), scl: scl5() });
+  const p2 = vu(passage([]));
+  const p1 = vu(passage([OMBRE]));
+  const p0 = vu(passage([FOSSE]));
+  const seule = mesurerPassages(p1, p0, null, COTE, COTE, true);
+  assert.equal(seule.classe!.zonesSol.length, 2, "sans passage d'avant, rien n'est confirmé");
+  assert.equal(seule.classe!.passagersFrac, 0);
+  assert.equal(seule.contreAvant, null);
+  const trois = mesurerPassages(p1, p0, p2, COTE, COTE, true);
+  assert.equal(trois.classe!.zonesSol.length, 1);
+  assert.equal(trois.classe!.zonesSol[0]!.area, 9);
+  assert.ok(trois.contreAvant);
+  const sansNdvi = mesurerPassages({ img: p1.img, ndvi: null }, { img: p0.img, ndvi: null }, null, COTE, COTE, true);
+  assert.equal(sansNdvi.classe, null);
+  assert.equal(allBlobs(sansNdvi.brut.mask!, COTE, COTE, 4).length, 2);
 });

@@ -1,0 +1,684 @@
+{
+ "titre": "Détection de changement Sentinel-2 : mesures réelles du 16 décembre 2026",
+ "source": "Sentinel-2 L2A, Microsoft Planetary Computer (sans clé). Chaque scène est nommée par son identifiant : elle se retrouve sur https://planetarycomputer.microsoft.com/api/stac/v1/collections/sentinel-2-l2a/items/<identifiant>.",
+ "procede": "Celui du poste (src/lib/vigilair/sentinel-public.ts, change-diff.ts) : passages nets (≥ 70 % du cadre sans nuage, ombre ni neige d'après la classification SCL de l'ESA), scènes du même passage assemblées, réflectance B04/B03/B02 de 0 à 0,65, NDVI (B08 − B04)/(B08 + B04 − 2000), masque SCL élargi de 500 m autour des nuages et ombres, normalisation radiométrique relative, seuil 13 (0,033 de réflectance), zones de 4 pixels au moins ; « confirmé » : la zone diffère aussi du passage d'avant. ha = plus grande zone de sol nu changé ; null quand plus de 50 % du cadre est masqué.",
+ "saturation_image_visual": {
+  "mesure": "Part des pixels dont au moins un canal vaut 255 dans l'image « visual » (TCI) de l'ESA, passage le plus récent, cadre de 16 km.",
+  "echelle": "Scène S2C_MSIL2A_20261215T091401_R050_T33PXK_20261215T125122 (Komé) : TCI ≈ 0,1007 × compte − 96,6, soit 255 à 0,25 de réflectance.",
+  "sites": [
+   {
+    "site": "Kouri Bougoudi",
+    "scene": "S2B_MSIL2A_20261216T093319_R136_T33QWF_20261216T115638",
+    "satures_pct": 100.0,
+    "rouge_median_reflectance": 0.485
+   },
+   {
+    "site": "Escondida",
+    "scene": "S2B_MSIL2A_20261213T143649_R096_T19KDP_20261213T164316",
+    "satures_pct": 96.9
+   },
+   {
+    "site": "Tasiast",
+    "scene": "S2A_MSIL2A_20261209T113401_R080_T28QDH_20261209T180638",
+    "satures_pct": 84.7
+   },
+   {
+    "site": "Essakane",
+    "scene": "S2B_MSIL2A_20261211T102339_R065_T30PZA_20261211T144314",
+    "satures_pct": 21.7
+   },
+   {
+    "site": "Mahd adh Dhahab",
+    "scene": "S2B_MSIL2A_20261216T075239_R135_T37QFG_20261216T100328",
+    "satures_pct": 5.6
+   },
+   {
+    "site": "Komé",
+    "scene": "S2C_MSIL2A_20261215T091401_R050_T33PXK_20261215T125122",
+    "satures_pct": 0.5
+   }
+  ]
+ },
+ "series": [
+  {
+   "cle": "kome",
+   "nom": "Komé (Tchad)",
+   "biome": "savane",
+   "mpp": 25,
+   "paires": [
+    {
+     "avant": "2026-12-05 Sentinel-2C (2 sc.)",
+     "apres": "2026-12-15 Sentinel-2C (4 sc.)",
+     "contre": "2026-11-30",
+     "masque": 0.5,
+     "sansConfirmation": 0.8,
+     "confirme": 0.4,
+     "passagers": 0,
+     "scenes": [
+      "S2B_MSIL2A_20261130T091239_R050_T33PXK_20261130T113923",
+      "S2B_MSIL2A_20261130T091239_R050_T33PYK_20261130T113923",
+      "S2C_MSIL2A_20261205T091351_R050_T33PXK_20261205T124259",
+      "S2C_MSIL2A_20261205T091351_R050_T33PYK_20261205T124259",
+      "S2C_MSIL2A_20261215T091401_R050_T33PXK_20261215T125122",
+      "S2C_MSIL2A_20261215T091401_R050_T33PXK_20261215T125636",
+      "S2C_MSIL2A_20261215T091401_R050_T33PYK_20261215T125122",
+      "S2C_MSIL2A_20261215T091401_R050_T33PYK_20261215T125636"
+     ]
+    },
+    {
+     "avant": "2026-11-30 Sentinel-2B (2 sc.)",
+     "apres": "2026-12-05 Sentinel-2C (2 sc.)",
+     "contre": "2026-11-25",
+     "masque": 0,
+     "sansConfirmation": 0.3,
+     "confirme": 0,
+     "passagers": 0,
+     "scenes": [
+      "S2C_MSIL2A_20261125T091321_R050_T33PXK_20261125T124905",
+      "S2C_MSIL2A_20261125T091321_R050_T33PYK_20261125T124905",
+      "S2B_MSIL2A_20261130T091239_R050_T33PXK_20261130T113923",
+      "S2B_MSIL2A_20261130T091239_R050_T33PYK_20261130T113923",
+      "S2C_MSIL2A_20261205T091351_R050_T33PXK_20261205T124259",
+      "S2C_MSIL2A_20261205T091351_R050_T33PYK_20261205T124259"
+     ]
+    },
+    {
+     "avant": "2026-11-25 Sentinel-2C (2 sc.)",
+     "apres": "2026-11-30 Sentinel-2B (2 sc.)",
+     "contre": "2026-11-17",
+     "masque": 0,
+     "sansConfirmation": 0.8,
+     "confirme": 0.3,
+     "passagers": 0,
+     "scenes": [
+      "S2A_MSIL2A_20261117T091201_R050_T33PXK_20261117T142700",
+      "S2C_MSIL2A_20261125T091321_R050_T33PXK_20261125T124905",
+      "S2C_MSIL2A_20261125T091321_R050_T33PYK_20261125T124905",
+      "S2B_MSIL2A_20261130T091239_R050_T33PXK_20261130T113923",
+      "S2B_MSIL2A_20261130T091239_R050_T33PYK_20261130T113923"
+     ]
+    },
+    {
+     "avant": "2026-11-17 Sentinel-2A (1 sc.)",
+     "apres": "2026-11-25 Sentinel-2C (2 sc.)",
+     "contre": "2026-11-07",
+     "masque": 10.4,
+     "sansConfirmation": 4.8,
+     "confirme": 4.8,
+     "passagers": 0,
+     "scenes": [
+      "S2A_MSIL2A_20261107T092531_R050_T33PXK_20261107T154802",
+      "S2A_MSIL2A_20261107T092531_R050_T33PYK_20261107T154802",
+      "S2A_MSIL2A_20261117T091201_R050_T33PXK_20261117T142700",
+      "S2C_MSIL2A_20261125T091321_R050_T33PXK_20261125T124905",
+      "S2C_MSIL2A_20261125T091321_R050_T33PYK_20261125T124905"
+     ]
+    },
+    {
+     "avant": "2026-11-07 Sentinel-2A (2 sc.)",
+     "apres": "2026-11-17 Sentinel-2A (1 sc.)",
+     "contre": "2026-10-31",
+     "masque": 10.8,
+     "sansConfirmation": 0.5,
+     "confirme": 0,
+     "passagers": 0,
+     "scenes": [
+      "S2B_MSIL2A_20261031T091109_R050_T33PXK_20261031T113910",
+      "S2B_MSIL2A_20261031T091109_R050_T33PYK_20261031T113910",
+      "S2A_MSIL2A_20261107T092531_R050_T33PXK_20261107T154802",
+      "S2A_MSIL2A_20261107T092531_R050_T33PYK_20261107T154802",
+      "S2A_MSIL2A_20261117T091201_R050_T33PXK_20261117T142700"
+     ]
+    }
+   ],
+   "arret": null
+  },
+  {
+   "cle": "kouri",
+   "nom": "Kouri Bougoudi (Tchad)",
+   "biome": "désert, Tibesti",
+   "mpp": 25,
+   "paires": [
+    {
+     "avant": "2026-12-11 Sentinel-2C (4 sc.)",
+     "apres": "2026-12-16 Sentinel-2B (8 sc.)",
+     "contre": "2026-12-06",
+     "masque": 0,
+     "sansConfirmation": 4.1,
+     "confirme": 4,
+     "passagers": 0,
+     "scenes": [
+      "S2B_MSIL2A_20261206T093309_R136_T33QWF_20261206T120112",
+      "S2B_MSIL2A_20261206T093309_R136_T33QXF_20261206T120112",
+      "S2B_MSIL2A_20261206T093309_R136_T33QWG_20261206T120112",
+      "S2B_MSIL2A_20261206T093309_R136_T33QXG_20261206T120112",
+      "S2C_MSIL2A_20261211T093411_R136_T33QWF_20261211T131926",
+      "S2C_MSIL2A_20261211T093411_R136_T33QXF_20261211T131926",
+      "S2C_MSIL2A_20261211T093411_R136_T33QWG_20261211T131926",
+      "S2C_MSIL2A_20261211T093411_R136_T33QXG_20261211T131926",
+      "S2B_MSIL2A_20261216T093319_R136_T33QWF_20261216T115638",
+      "S2B_MSIL2A_20261216T093319_R136_T33QXF_20261216T115638",
+      "S2B_MSIL2A_20261216T093319_R136_T33QWG_20261216T115638",
+      "S2B_MSIL2A_20261216T093319_R136_T33QWG_20261216T114330",
+      "S2B_MSIL2A_20261216T093319_R136_T33QWF_20261216T114330",
+      "S2B_MSIL2A_20261216T093319_R136_T33QXG_20261216T115638",
+      "S2B_MSIL2A_20261216T093319_R136_T33QXG_20261216T114330",
+      "S2B_MSIL2A_20261216T093319_R136_T33QXF_20261216T114330"
+     ]
+    },
+    {
+     "avant": "2026-12-06 Sentinel-2B (4 sc.)",
+     "apres": "2026-12-11 Sentinel-2C (4 sc.)",
+     "contre": "2026-12-01",
+     "masque": 0,
+     "sansConfirmation": 1.1,
+     "confirme": 0,
+     "passagers": 0,
+     "scenes": [
+      "S2C_MSIL2A_20261201T093341_R136_T33QWF_20261201T131210",
+      "S2C_MSIL2A_20261201T093341_R136_T33QXF_20261201T131210",
+      "S2C_MSIL2A_20261201T093341_R136_T33QWG_20261201T131210",
+      "S2C_MSIL2A_20261201T093341_R136_T33QXG_20261201T131210",
+      "S2B_MSIL2A_20261206T093309_R136_T33QWF_20261206T120112",
+      "S2B_MSIL2A_20261206T093309_R136_T33QXF_20261206T120112",
+      "S2B_MSIL2A_20261206T093309_R136_T33QWG_20261206T120112",
+      "S2B_MSIL2A_20261206T093309_R136_T33QXG_20261206T120112",
+      "S2C_MSIL2A_20261211T093411_R136_T33QWF_20261211T131926",
+      "S2C_MSIL2A_20261211T093411_R136_T33QXF_20261211T131926",
+      "S2C_MSIL2A_20261211T093411_R136_T33QWG_20261211T131926",
+      "S2C_MSIL2A_20261211T093411_R136_T33QXG_20261211T131926"
+     ]
+    },
+    {
+     "avant": "2026-12-01 Sentinel-2C (4 sc.)",
+     "apres": "2026-12-06 Sentinel-2B (4 sc.)",
+     "contre": "2026-11-26",
+     "masque": 0.7,
+     "sansConfirmation": 55.9,
+     "confirme": 1.4,
+     "passagers": 0.3,
+     "scenes": [
+      "S2B_MSIL2A_20261126T093239_R136_T33QWF_20261126T141724",
+      "S2B_MSIL2A_20261126T093239_R136_T33QXF_20261126T141724",
+      "S2B_MSIL2A_20261126T093239_R136_T33QWG_20261126T141724",
+      "S2B_MSIL2A_20261126T093239_R136_T33QXG_20261126T141724",
+      "S2C_MSIL2A_20261201T093341_R136_T33QWF_20261201T131210",
+      "S2C_MSIL2A_20261201T093341_R136_T33QXF_20261201T131210",
+      "S2C_MSIL2A_20261201T093341_R136_T33QWG_20261201T131210",
+      "S2C_MSIL2A_20261201T093341_R136_T33QXG_20261201T131210",
+      "S2B_MSIL2A_20261206T093309_R136_T33QWF_20261206T120112",
+      "S2B_MSIL2A_20261206T093309_R136_T33QXF_20261206T120112",
+      "S2B_MSIL2A_20261206T093309_R136_T33QWG_20261206T120112",
+      "S2B_MSIL2A_20261206T093309_R136_T33QXG_20261206T120112"
+     ]
+    },
+    {
+     "avant": "2026-11-26 Sentinel-2B (4 sc.)",
+     "apres": "2026-12-01 Sentinel-2C (4 sc.)",
+     "contre": "2026-11-21",
+     "masque": 0.7,
+     "sansConfirmation": 52.3,
+     "confirme": 52,
+     "passagers": 0,
+     "scenes": [
+      "S2C_MSIL2A_20261121T093311_R136_T33QWF_20261121T131204",
+      "S2C_MSIL2A_20261121T093311_R136_T33QXF_20261121T131204",
+      "S2C_MSIL2A_20261121T093311_R136_T33QWG_20261121T131204",
+      "S2C_MSIL2A_20261121T093311_R136_T33QXG_20261121T131204",
+      "S2B_MSIL2A_20261126T093239_R136_T33QWF_20261126T141724",
+      "S2B_MSIL2A_20261126T093239_R136_T33QXF_20261126T141724",
+      "S2B_MSIL2A_20261126T093239_R136_T33QWG_20261126T141724",
+      "S2B_MSIL2A_20261126T093239_R136_T33QXG_20261126T141724",
+      "S2C_MSIL2A_20261201T093341_R136_T33QWF_20261201T131210",
+      "S2C_MSIL2A_20261201T093341_R136_T33QXF_20261201T131210",
+      "S2C_MSIL2A_20261201T093341_R136_T33QWG_20261201T131210",
+      "S2C_MSIL2A_20261201T093341_R136_T33QXG_20261201T131210"
+     ]
+    },
+    {
+     "avant": "2026-11-21 Sentinel-2C (4 sc.)",
+     "apres": "2026-11-26 Sentinel-2B (4 sc.)",
+     "contre": "2026-11-16",
+     "masque": 0,
+     "sansConfirmation": 0.4,
+     "confirme": 0,
+     "passagers": 0,
+     "scenes": [
+      "S2B_MSIL2A_20261116T093159_R136_T33QWF_20261116T115828",
+      "S2B_MSIL2A_20261116T093159_R136_T33QXF_20261116T115828",
+      "S2B_MSIL2A_20261116T093159_R136_T33QWG_20261116T115828",
+      "S2B_MSIL2A_20261116T093159_R136_T33QXG_20261116T115828",
+      "S2C_MSIL2A_20261121T093311_R136_T33QWF_20261121T131204",
+      "S2C_MSIL2A_20261121T093311_R136_T33QXF_20261121T131204",
+      "S2C_MSIL2A_20261121T093311_R136_T33QWG_20261121T131204",
+      "S2C_MSIL2A_20261121T093311_R136_T33QXG_20261121T131204",
+      "S2B_MSIL2A_20261126T093239_R136_T33QWF_20261126T141724",
+      "S2B_MSIL2A_20261126T093239_R136_T33QXF_20261126T141724",
+      "S2B_MSIL2A_20261126T093239_R136_T33QWG_20261126T141724",
+      "S2B_MSIL2A_20261126T093239_R136_T33QXG_20261126T141724"
+     ]
+    }
+   ],
+   "arret": null
+  },
+  {
+   "cle": "essakane",
+   "nom": "Essakane (Burkina)",
+   "biome": "Sahel",
+   "mpp": 19,
+   "paires": [
+    {
+     "avant": "2026-12-01 Sentinel-2B (2 sc.)",
+     "apres": "2026-12-11 Sentinel-2B (2 sc.)",
+     "contre": "2026-11-26",
+     "masque": 2.1,
+     "sansConfirmation": 57.5,
+     "confirme": 42.2,
+     "passagers": 0.3,
+     "scenes": [
+      "S2C_MSIL2A_20261126T102351_R065_T30PZA_20261126T140110",
+      "S2C_MSIL2A_20261126T102351_R065_T30PZB_20261126T140110",
+      "S2B_MSIL2A_20261201T102319_R065_T30PZA_20261201T143859",
+      "S2B_MSIL2A_20261201T102319_R065_T30PZB_20261201T143859",
+      "S2B_MSIL2A_20261211T102339_R065_T30PZA_20261211T144314",
+      "S2B_MSIL2A_20261211T102339_R065_T30PZB_20261211T144314"
+     ]
+    },
+    {
+     "avant": "2026-11-26 Sentinel-2C (2 sc.)",
+     "apres": "2026-12-01 Sentinel-2B (2 sc.)",
+     "contre": "2026-11-21",
+     "masque": 9.1,
+     "sansConfirmation": 12.2,
+     "confirme": 5.3,
+     "passagers": 0.3,
+     "scenes": [
+      "S2B_MSIL2A_20261121T102239_R065_T30PZA_20261121T154455",
+      "S2B_MSIL2A_20261121T102239_R065_T30PZB_20261121T154455",
+      "S2C_MSIL2A_20261126T102351_R065_T30PZA_20261126T140110",
+      "S2C_MSIL2A_20261126T102351_R065_T30PZB_20261126T140110",
+      "S2B_MSIL2A_20261201T102319_R065_T30PZA_20261201T143859",
+      "S2B_MSIL2A_20261201T102319_R065_T30PZB_20261201T143859"
+     ]
+    },
+    {
+     "avant": "2026-11-21 Sentinel-2B (2 sc.)",
+     "apres": "2026-11-26 Sentinel-2C (2 sc.)",
+     "contre": "2026-11-16",
+     "masque": 10.3,
+     "sansConfirmation": 13.5,
+     "confirme": 8.7,
+     "passagers": 0.2,
+     "scenes": [
+      "S2C_MSIL2A_20261116T102311_R065_T30PZA_20261116T141704",
+      "S2C_MSIL2A_20261116T102311_R065_T30PZB_20261116T141704",
+      "S2B_MSIL2A_20261121T102239_R065_T30PZA_20261121T154455",
+      "S2B_MSIL2A_20261121T102239_R065_T30PZB_20261121T154455",
+      "S2C_MSIL2A_20261126T102351_R065_T30PZA_20261126T140110",
+      "S2C_MSIL2A_20261126T102351_R065_T30PZB_20261126T140110"
+     ]
+    },
+    {
+     "avant": "2026-11-16 Sentinel-2C (2 sc.)",
+     "apres": "2026-11-21 Sentinel-2B (2 sc.)",
+     "contre": "2026-11-08",
+     "masque": 4.7,
+     "sansConfirmation": 15.2,
+     "confirme": 6.5,
+     "passagers": 0.2,
+     "scenes": [
+      "S2A_MSIL2A_20261108T102141_R065_T30PZA_20261108T165806",
+      "S2A_MSIL2A_20261108T102141_R065_T30PZB_20261108T165806",
+      "S2C_MSIL2A_20261116T102311_R065_T30PZA_20261116T141704",
+      "S2C_MSIL2A_20261116T102311_R065_T30PZB_20261116T141704",
+      "S2B_MSIL2A_20261121T102239_R065_T30PZA_20261121T154455",
+      "S2B_MSIL2A_20261121T102239_R065_T30PZB_20261121T154455"
+     ]
+    },
+    {
+     "avant": "2026-11-08 Sentinel-2A (2 sc.)",
+     "apres": "2026-11-16 Sentinel-2C (2 sc.)",
+     "contre": "2026-10-29",
+     "masque": 4.5,
+     "sansConfirmation": 17.8,
+     "confirme": 13.5,
+     "passagers": 0.2,
+     "scenes": [
+      "S2A_MSIL2A_20261029T103551_R065_T30PZA_20261029T162908",
+      "S2A_MSIL2A_20261029T103551_R065_T30PZB_20261029T162908",
+      "S2A_MSIL2A_20261108T102141_R065_T30PZA_20261108T165806",
+      "S2A_MSIL2A_20261108T102141_R065_T30PZB_20261108T165806",
+      "S2C_MSIL2A_20261116T102311_R065_T30PZA_20261116T141704",
+      "S2C_MSIL2A_20261116T102311_R065_T30PZB_20261116T141704"
+     ]
+    }
+   ],
+   "arret": null
+  },
+  {
+   "cle": "tasiast",
+   "nom": "Tasiast (Mauritanie)",
+   "biome": "désert",
+   "mpp": 25,
+   "paires": [
+    {
+     "avant": "2026-12-02 Sentinel-2B (1 sc.)",
+     "apres": "2026-12-09 Sentinel-2A (1 sc.)",
+     "contre": "2026-11-27",
+     "masque": 0,
+     "sansConfirmation": 109.9,
+     "confirme": 88.8,
+     "passagers": 0.4,
+     "scenes": [
+      "S2C_MSIL2A_20261127T113421_R080_T28QDH_20261127T132223",
+      "S2B_MSIL2A_20261202T113349_R080_T28QDH_20261202T135450",
+      "S2A_MSIL2A_20261209T113401_R080_T28QDH_20261209T180638"
+     ]
+    },
+    {
+     "avant": "2026-11-27 Sentinel-2C (1 sc.)",
+     "apres": "2026-12-02 Sentinel-2B (1 sc.)",
+     "contre": "2026-11-22",
+     "masque": 0,
+     "sansConfirmation": 36.1,
+     "confirme": 11.4,
+     "passagers": 0.1,
+     "scenes": [
+      "S2B_MSIL2A_20261122T113319_R080_T28QDH_20261122T151632",
+      "S2C_MSIL2A_20261127T113421_R080_T28QDH_20261127T132223",
+      "S2B_MSIL2A_20261202T113349_R080_T28QDH_20261202T135450"
+     ]
+    },
+    {
+     "avant": "2026-11-22 Sentinel-2B (1 sc.)",
+     "apres": "2026-11-27 Sentinel-2C (1 sc.)",
+     "contre": "2026-11-12",
+     "masque": 0,
+     "sansConfirmation": 118.5,
+     "confirme": 90.9,
+     "passagers": 0.2,
+     "scenes": [
+      "S2B_MSIL2A_20261112T113319_R080_T28QDH_20261112T154932",
+      "S2B_MSIL2A_20261122T113319_R080_T28QDH_20261122T151632",
+      "S2C_MSIL2A_20261127T113421_R080_T28QDH_20261127T132223"
+     ]
+    },
+    {
+     "avant": "2026-11-12 Sentinel-2B (1 sc.)",
+     "apres": "2026-11-22 Sentinel-2B (1 sc.)",
+     "contre": "2026-11-07",
+     "masque": 0,
+     "sansConfirmation": 96.9,
+     "confirme": 50.6,
+     "passagers": 0.2,
+     "scenes": [
+      "S2C_MSIL2A_20261107T113311_R080_T28QDH_20261107T143503",
+      "S2B_MSIL2A_20261112T113319_R080_T28QDH_20261112T154932",
+      "S2B_MSIL2A_20261122T113319_R080_T28QDH_20261122T151632"
+     ]
+    },
+    {
+     "avant": "2026-11-07 Sentinel-2C (1 sc.)",
+     "apres": "2026-11-12 Sentinel-2B (1 sc.)",
+     "contre": "2026-10-18",
+     "masque": 2.3,
+     "sansConfirmation": 53.3,
+     "confirme": 20.9,
+     "passagers": 0.2,
+     "scenes": [
+      "S2C_MSIL2A_20261018T113321_R080_T28QDH_20261018T145404",
+      "S2C_MSIL2A_20261107T113311_R080_T28QDH_20261107T143503",
+      "S2B_MSIL2A_20261112T113319_R080_T28QDH_20261112T154932"
+     ]
+    }
+   ],
+   "arret": null
+  }
+ ],
+ "monde": [
+  {
+   "cle": "hassi",
+   "nom": "Hassi Messaoud (Algérie)",
+   "biome": "désert",
+   "mpp": 25,
+   "paires": [
+    {
+     "avant": "2026-12-08 Sentinel-2B (2 sc.)",
+     "apres": "2026-12-13 Sentinel-2C (2 sc.)",
+     "contre": "2026-12-03",
+     "masque": 6.5,
+     "sansConfirmation": 26.1,
+     "confirme": 25.9,
+     "passagers": 0.2,
+     "scenes": [
+      "S2C_MSIL2A_20261203T101411_R022_T32SKA_20261203T134212",
+      "S2C_MSIL2A_20261203T101411_R022_T31SGR_20261203T134212",
+      "S2B_MSIL2A_20261208T101329_R022_T32SKA_20261208T135551",
+      "S2B_MSIL2A_20261208T101329_R022_T31SGR_20261208T135551",
+      "S2C_MSIL2A_20261213T101431_R022_T32SKA_20261213T134625",
+      "S2C_MSIL2A_20261213T101431_R022_T31SGR_20261213T134625"
+     ]
+    }
+   ],
+   "arret": null
+  },
+  {
+   "cle": "kibali",
+   "nom": "Kibali (RD Congo)",
+   "biome": "forêt tropicale",
+   "mpp": 25,
+   "paires": [
+    {
+     "avant": "2026-11-29 Sentinel-2A (1 sc.)",
+     "apres": "2026-12-12 Sentinel-2B (1 sc.)",
+     "contre": "2026-11-19",
+     "masque": 33.3,
+     "sansConfirmation": 66.5,
+     "confirme": 38.8,
+     "passagers": 0.3,
+     "scenes": [
+      "S2A_MSIL2A_20261119T081141_R078_T35NQD_20261119T132905",
+      "S2A_MSIL2A_20261129T082501_R078_T35NQD_20261129T132006",
+      "S2B_MSIL2A_20261212T081239_R078_T35NQD_20261212T102711"
+     ]
+    }
+   ],
+   "arret": null
+  },
+  {
+   "cle": "geita",
+   "nom": "Geita (Tanzanie)",
+   "biome": "savane humide",
+   "mpp": 19,
+   "paires": [
+    {
+     "avant": "2026-11-26 Sentinel-2A (2 sc.)",
+     "apres": "2026-12-14 Sentinel-2C (2 sc.)",
+     "contre": "2026-11-09",
+     "masque": 79.5,
+     "sansConfirmation": null,
+     "confirme": null,
+     "passagers": 0,
+     "scenes": [
+      "S2B_MSIL2A_20261109T080049_R035_T36MVB_20261109T115817",
+      "S2A_MSIL2A_20261126T080201_R035_T36MVB_20261126T132709",
+      "S2A_MSIL2A_20261126T080201_R035_T36MVC_20261126T132709",
+      "S2C_MSIL2A_20261214T080331_R035_T36MVB_20261214T112920",
+      "S2C_MSIL2A_20261214T080331_R035_T36MVC_20261214T112920"
+     ]
+    }
+   ],
+   "arret": null
+  },
+  {
+   "cle": "garzweiler",
+   "nom": "Garzweiler (Allemagne)",
+   "biome": "tempéré, hiver",
+   "mpp": 25,
+   "paires": [],
+   "arret": "récent : pas assez net (au mieux 42 % du cadre net)"
+  },
+  {
+   "cle": "mahd",
+   "nom": "Mahd adh Dhahab (Arabie)",
+   "biome": "désert",
+   "mpp": 25,
+   "paires": [
+    {
+     "avant": "2026-12-11 Sentinel-2C (2 sc.)",
+     "apres": "2026-12-16 Sentinel-2B (4 sc.)",
+     "contre": "2026-11-26",
+     "masque": 16.1,
+     "sansConfirmation": 61.5,
+     "confirme": 57.8,
+     "passagers": 0.8,
+     "scenes": [
+      "S2B_MSIL2A_20261126T075159_R135_T37QFG_20261126T135756",
+      "S2B_MSIL2A_20261126T075159_R135_T37QFF_20261126T135756",
+      "S2C_MSIL2A_20261211T075321_R135_T37QFG_20261211T105020",
+      "S2C_MSIL2A_20261211T075321_R135_T37QFF_20261211T105020",
+      "S2B_MSIL2A_20261216T075239_R135_T37QFG_20261216T100328",
+      "S2B_MSIL2A_20261216T075239_R135_T37QFG_20261216T094607",
+      "S2B_MSIL2A_20261216T075239_R135_T37QFF_20261216T100328",
+      "S2B_MSIL2A_20261216T075239_R135_T37QFF_20261216T094607"
+     ]
+    }
+   ],
+   "arret": null
+  },
+  {
+   "cle": "oyu",
+   "nom": "Oyu Tolgoi (Mongolie)",
+   "biome": "steppe froide, neige",
+   "mpp": 25,
+   "paires": [],
+   "arret": "récent : pas assez net (au mieux 21 % du cadre net)"
+  },
+  {
+   "cle": "grasberg",
+   "nom": "Grasberg (Indonésie)",
+   "biome": "montagne tropicale",
+   "mpp": 25,
+   "paires": [],
+   "arret": "récent : pas assez net (au mieux 20 % du cadre net)"
+  },
+  {
+   "cle": "escondida",
+   "nom": "Escondida (Chili)",
+   "biome": "désert d'altitude",
+   "mpp": 25,
+   "paires": [
+    {
+     "avant": "2026-12-08 Sentinel-2C (2 sc.)",
+     "apres": "2026-12-13 Sentinel-2B (2 sc.)",
+     "contre": "2026-11-28",
+     "masque": 29.2,
+     "sansConfirmation": 568.4,
+     "confirme": 549.7,
+     "passagers": 1.2,
+     "scenes": [
+      "S2C_MSIL2A_20261128T143741_R096_T19KDP_20261128T175717",
+      "S2C_MSIL2A_20261128T143741_R096_T19KEP_20261128T175717",
+      "S2C_MSIL2A_20261208T143741_R096_T19KDP_20261208T175914",
+      "S2C_MSIL2A_20261208T143741_R096_T19KEP_20261208T175914",
+      "S2B_MSIL2A_20261213T143649_R096_T19KDP_20261213T164316",
+      "S2B_MSIL2A_20261213T143649_R096_T19KEP_20261213T164316"
+     ]
+    }
+   ],
+   "arret": null
+  },
+  {
+   "cle": "carajas",
+   "nom": "Carajás (Brésil)",
+   "biome": "Amazonie",
+   "mpp": 25,
+   "paires": [],
+   "arret": "récent : aucun passage qui couvre tout le cadre"
+  },
+  {
+   "cle": "bingham",
+   "nom": "Bingham Canyon (États-Unis)",
+   "biome": "montagne, hiver",
+   "mpp": 25,
+   "paires": [],
+   "arret": "récent : pas assez net (au mieux 27 % du cadre net)"
+  },
+  {
+   "cle": "sables",
+   "nom": "Sables bitumineux (Canada)",
+   "biome": "boréal, neige",
+   "mpp": 25,
+   "paires": [],
+   "arret": "récent : pas assez net (au mieux 25 % du cadre net)"
+  },
+  {
+   "cle": "superpit",
+   "nom": "Super Pit (Australie)",
+   "biome": "semi-aride",
+   "mpp": 25,
+   "paires": [
+    {
+     "avant": "2026-12-02 Sentinel-2A (2 sc.)",
+     "apres": "2026-12-15 Sentinel-2B (2 sc.)",
+     "contre": "2026-11-25",
+     "masque": 40.8,
+     "sansConfirmation": 60.6,
+     "confirme": 54.7,
+     "passagers": 0.6,
+     "scenes": [
+      "S2B_MSIL2A_20261125T015619_R117_T51JUF_20261125T051924",
+      "S2B_MSIL2A_20261125T015619_R117_T51JUG_20261125T051924",
+      "S2A_MSIL2A_20261202T015621_R117_T51JUF_20261202T062120",
+      "S2A_MSIL2A_20261202T015621_R117_T51JUG_20261202T062120",
+      "S2B_MSIL2A_20261215T015619_R117_T51JUF_20261215T051909",
+      "S2B_MSIL2A_20261215T015619_R117_T51JUG_20261215T051909"
+     ]
+    }
+   ],
+   "arret": null
+  },
+  {
+   "cle": "whaleback",
+   "nom": "Mt Whaleback (Australie)",
+   "biome": "aride",
+   "mpp": 25,
+   "paires": [
+    {
+     "avant": "2026-12-08 Sentinel-2B (1 sc.)",
+     "apres": "2026-12-13 Sentinel-2C (1 sc.)",
+     "contre": "2026-12-03",
+     "masque": 0.6,
+     "sansConfirmation": 20.9,
+     "confirme": 10.6,
+     "passagers": 0.1,
+     "scenes": [
+      "S2C_MSIL2A_20261203T020441_R017_T50KQV_20261203T055804",
+      "S2B_MSIL2A_20261208T020449_R017_T50KQV_20261208T045354",
+      "S2C_MSIL2A_20261213T020441_R017_T50KQV_20261213T060045"
+     ]
+    }
+   ],
+   "arret": null
+  },
+  {
+   "cle": "mirny",
+   "nom": "Mirny (Sibérie)",
+   "biome": "subarctique",
+   "mpp": 25,
+   "paires": [],
+   "arret": "récent : aucun passage qui couvre tout le cadre"
+  }
+ ],
+ "jugement_au_passage_suivant": [
+  {
+   "site": "Kouri Bougoudi",
+   "zone_probable": "passage du 2026-12-01 (contre 2026-11-26 et 2026-11-21), 52 ha, boîte (60,161)–(93,205) en pixels du cadre",
+   "passage_suivant": "2026-12-06",
+   "pixels_qui_tiennent_pct": 1,
+   "jugeables_pct": 100,
+   "verdict": "levé"
+  }
+ ],
+ "planches": "Avant | après | après avec le calque (orange : sol nu changé et confirmé contre le passage d'avant ; vert pâle : végétation ; bleu-gris : passager). Étirées à la même échelle, demi-taille (50 m par pixel ; 38 m à Essakane, cadre de 6 km). Escondida : la paire seule, sans confirmation — le nuage est sur le passage le plus récent, que seul le passage suivant peut juger."
+}

@@ -6,18 +6,23 @@ import {
   corpsMosaique,
   corpsPassages,
   corpsScene,
-  detailPassage,
+  etirementCommun,
+  etirer,
   fenetre,
   fenetrePrecedente,
   fenetresPaire,
-  meilleurPassage,
-  NUAGES_SUIVI,
-  passageRecent,
   NUAGES_MAX,
+  NUAGES_SCENE_MAX,
   PX_PAIRE,
+  REFLECTANCE_MAX,
   sceneDe,
+  CLASSES_MASQUEES,
+  grilleDuCadre,
+  partNette,
+  passagesDuCadre,
   urlNdvi,
-  urlPassage,
+  urlReflectance,
+  urlScl,
   urlTuile,
 } from "./sentinel-public.ts";
 
@@ -137,7 +142,9 @@ describe("le comparateur avant/après sans clé : deux scènes datées, le même
     assert.deepEqual(anneau.slice(0, 4), coins);
     assert.equal(c.datetime, "2026-11-26T12:00:00Z/2026-12-16T12:00:00Z");
     assert.deepEqual(c.sortby, [{ field: "eo:cloud_cover", direction: "asc" }]);
-    assert.equal(c.limit, 20);
+    // 100 : un site à cheval sur deux tuiles reçoit plusieurs scènes par passage (22 en 20 jours
+    // au Tibesti, mesuré) ; à 20, les passages complets pouvaient manquer.
+    assert.equal(c.limit, 100);
     const champs = (c.fields as { include: string[] }).include;
     assert.ok(champs.includes("id") && champs.includes("geometry"));
     assert.ok(
@@ -178,103 +185,57 @@ describe("le comparateur avant/après sans clé : deux scènes datées, le même
     [15.1, 12.2],
     [15, 12.2],
   ];
-  const scene = (id: string, nuages: number, prise: string, geometrie: unknown) => ({
-    id,
-    geometry: geometrie,
-    properties: { datetime: prise, "eo:cloud_cover": nuages, platform: "Sentinel-2B" },
-  });
-  const partielle = { type: "Polygon", coordinates: [carre(14, 11, 15.08, 13)] };
   const entiere = { type: "Polygon", coordinates: [carre(14.02, 11, 16, 13)] };
 
-  it("le meilleur passage couvre d'abord tout le cadre, puis il est le moins nuageux", () => {
-    const p = meilleurPassage(
-      {
-        features: [
-          scene("T33PVP-13", 0.001, "2026-12-13T09:23:19Z", partielle),
-          scene("T33PWP-03", 0.4, "2026-12-03T09:22:59Z", entiere),
-          scene("T33PWP-13", 0.003, "2026-12-13T09:23:19Z", entiere),
-        ],
-      },
-      coins,
-    );
-    assert.equal(p?.id, "T33PWP-13");
-    assert.equal(p?.couvreTout, true);
-    assert.equal(p?.prise, "2026-12-13T09:23:19Z");
-    assert.equal(p?.satellite, "Sentinel-2B");
-  });
-
-  it("à nuages égaux, la plus récente ; sans scène entière, la moins nuageuse, dite partielle", () => {
-    const egal = meilleurPassage(
-      {
-        features: [
-          scene("ancienne", 0.5, "2026-12-03T09:22:59Z", entiere),
-          scene("recente", 0.5, "2026-12-13T09:23:19Z", entiere),
-        ],
-      },
-      coins,
-    );
-    assert.equal(egal?.id, "recente");
-    const part = meilleurPassage(
-      {
-        features: [
-          scene("nuageuse", 20, "2026-12-13T09:23:19Z", partielle),
-          scene("claire", 1, "2026-12-03T09:22:59Z", partielle),
-        ],
-      },
-      coins,
-    );
-    assert.equal(part?.id, "claire");
-    assert.equal(part?.couvreTout, false);
-  });
-
-  it("une scène sans identifiant ou sans date lisible est écartée ; rien de lisible, null", () => {
-    const p = meilleurPassage(
-      {
-        features: [
-          {
-            geometry: entiere,
-            properties: { datetime: "2026-12-13T09:23:19Z", "eo:cloud_cover": 0 },
-          },
-          scene("", 0, "2026-12-13T09:23:19Z", entiere),
-          scene("sans-date", 0, "jamais", entiere),
-          scene("bonne", 9, "2026-12-03T09:22:59Z", partielle),
-        ],
-      },
-      coins,
-    );
-    assert.equal(p?.id, "bonne");
-    assert.equal(meilleurPassage({ features: [] }, coins), null);
-    assert.equal(meilleurPassage({ features: "rien" }, coins), null);
-    assert.equal(meilleurPassage(null, coins), null);
-  });
-
-  it("l'image d'un passage : la scène, le cadre en 3857, 640 pixels, transparente hors scène", () => {
+  it("l'image d'analyse : rouge, vert, bleu bruts, réflectance 0 à 0,65 (comptes 1000 à 7500), transparente hors scène", () => {
+    assert.equal(REFLECTANCE_MAX, 0.65);
     assert.equal(
-      urlPassage("S2B_MSIL2A_20261213T092319_R093_T33PWP_20261213T114848", [1, 2, 3, 4]),
+      urlReflectance("S2B_MSIL2A_20261213T092319_R093_T33PWP_20261213T114848", [1, 2, 3, 4]),
       "https://planetarycomputer.microsoft.com/api/data/v1/item/bbox/1,2,3,4/640x640.png" +
         "?collection=sentinel-2-l2a&item=S2B_MSIL2A_20261213T092319_R093_T33PWP_20261213T114848" +
-        "&assets=visual&asset_bidx=visual%7C1%2C2%2C3&coord_crs=epsg%3A3857&dst_crs=epsg%3A3857&nodata=0",
+        "&assets=B04&assets=B03&assets=B02&rescale=1000,7500" +
+        "&coord_crs=epsg%3A3857&dst_crs=epsg%3A3857&nodata=0",
     );
   });
 
-  it("ce que l'écran dit d'un passage : satellite, heure de prise, nuages de la scène", () => {
-    const base = { prise: "2026-12-13T09:23:19Z", satellite: "Sentinel-2B" };
-    assert.equal(
-      detailPassage({ ...base, nuages: 12.204976 }),
-      "Sentinel-2B · prise le 2026-12-13 09:23 UTC · nuages 12,2 % sur la scène",
+  // Une image 2 × 2 : chaque pixel [r, v, b, alpha].
+  const image = (px: number[][]) => ({
+    largeur: 2,
+    hauteur: px.length / 2,
+    rgba: new Uint8ClampedArray(px.flat()),
+  });
+
+  it("l'étirement commun : du 1er au 99e centile des pixels nets des deux images", () => {
+    // Sable clair (Kouri, mesuré : rouge 0,485, vert 0,345, bleu 0,225 → 190, 135, 88).
+    const n = 2000;
+    const sable = new Uint8ClampedArray(n * 4);
+    const scl = new Uint8ClampedArray(n * 4);
+    for (let i = 0; i < n; i++) {
+      sable.set([190, 135, 88, 255], i * 4);
+      scl.set([5, 5, 5, 255], i * 4); // sol nu
+    }
+    // Un nuage (classe 9) très clair, hors de l'échelle : il ne compte pas.
+    sable.set([255, 255, 255, 255], 0);
+    scl.set([9, 9, 9, 255], 0);
+    const e = etirementCommun([{ rgba: sable, scl }]);
+    assert.equal(e.bas, 88);
+    assert.equal(e.haut, 190);
+  });
+
+  it("l'étirement commun : trop peu de pixels nets, l'échelle de l'image « visual » (0 à 0,25)", () => {
+    const e = etirementCommun([{ rgba: new Uint8ClampedArray([10, 20, 30, 255]) }]);
+    assert.deepEqual(e, { bas: 0, haut: 98 });
+  });
+
+  it("étirer : [bas, haut] sur [0, 255], la transparence gardée", () => {
+    const sortie = etirer(
+      image([
+        [88, 139, 190, 255],
+        [0, 0, 0, 0],
+      ]),
+      { bas: 88, haut: 190 },
     );
-    assert.equal(
-      detailPassage({ ...base, nuages: 0.001274 }),
-      "Sentinel-2B · prise le 2026-12-13 09:23 UTC · nuages < 0,1 % sur la scène",
-    );
-    assert.equal(
-      detailPassage({ ...base, nuages: 0 }),
-      "Sentinel-2B · prise le 2026-12-13 09:23 UTC · nuages 0 % sur la scène",
-    );
-    assert.equal(
-      detailPassage({ prise: "2026-10-29T09:21:11Z", satellite: null, nuages: null }),
-      "Sentinel-2 · prise le 2026-10-29 09:21 UTC",
-    );
+    assert.deepEqual([...sortie.rgba], [0, 128, 255, 255, 0, 0, 0, 0]);
   });
 
   it("le suivi : le passage précédent est cherché de 30 à 4 jours avant le récent", () => {
@@ -283,38 +244,101 @@ describe("le comparateur avant/après sans clé : deux scènes datées, le même
     assert.equal(new Date(fin).toISOString(), "2026-12-11T09:14:01.000Z");
   });
 
-  it("le suivi : les plus récentes d'abord, à 10 % de nuages au plus", () => {
-    const c = corpsPassages(coins, [MAINTENANT - 20 * JOUR, MAINTENANT], "date", NUAGES_SUIVI);
+  it("le suivi : les plus récentes d'abord, à 50 % de nuages par scène au plus (le site se juge pixel par pixel)", () => {
+    const c = corpsPassages(coins, [MAINTENANT - 20 * JOUR, MAINTENANT], "date", NUAGES_SCENE_MAX);
     assert.deepEqual(c.sortby, [{ field: "datetime", direction: "desc" }]);
-    assert.deepEqual(c.query, { "eo:cloud_cover": { lte: 10 } });
+    assert.deepEqual(c.query, { "eo:cloud_cover": { lte: 50 } });
     assert.equal("query" in corpsPassages(coins, [0, 1]), false, "sans plafond, pas de filtre");
   });
 
-  it("le suivi prend le passage le plus récent qui couvre TOUT le cadre", () => {
-    // Komé, mesuré le 16 décembre 2026 : le 15 décembre (Sentinel-2C) puis le 5 décembre.
-    const reponse = {
-      features: [
-        scene("partiel-17", 0, "2026-12-17T09:14:01Z", partielle),
-        scene("entier-05", 0.09, "2026-12-05T09:13:51Z", entiere),
-        scene("entier-15", 0, "2026-12-15T09:14:01Z", entiere),
-      ],
-    };
-    assert.equal(passageRecent(reponse, coins)?.id, "entier-15");
-    assert.equal(
-      passageRecent({ features: [scene("partiel", 0, "2026-12-17T09:14:01Z", partielle)] }, coins),
-      null,
-      "un cadre couvert à moitié ne se compare pas",
-    );
-    assert.equal(passageRecent(null, coins), null);
-  });
-
-  it("le NDVI d'un passage : (B08 − B04) / (B08 + B04), de −1 à +1, sur le même cadre", () => {
+  it("le NDVI d'un passage : (B08 − B04) / (B08 + B04 − 2000), le décalage de 1000 retiré, de −1 à +1", () => {
     assert.equal(
       urlNdvi("S2C_MSIL2A_20261215T091401_R050_T33PXK_20261215T125122", [1, 2, 3, 4]),
       "https://planetarycomputer.microsoft.com/api/data/v1/item/bbox/1,2,3,4/640x640.png" +
         "?collection=sentinel-2-l2a&item=S2C_MSIL2A_20261215T091401_R050_T33PXK_20261215T125122" +
-        "&assets=B08&assets=B04&asset_as_band=true&expression=(B08-B04)%2F(B08%2BB04)" +
+        "&assets=B08&assets=B04&asset_as_band=true&expression=(B08-B04)%2F(B08%2BB04-2000)" +
         "&rescale=-1,1&coord_crs=epsg%3A3857&dst_crs=epsg%3A3857&nodata=0",
+    );
+  });
+
+  it("la grille du cadre : 25 points, coins compris", () => {
+    const g = grilleDuCadre(coins);
+    assert.equal(g.length, 25);
+    assert.deepEqual(g[0], coins[0]);
+    assert.deepEqual(g[24], coins[2]);
+  });
+
+  it("un passage = les scènes du même satellite le même jour ; gardé si leur réunion couvre tout", () => {
+    // Le cadre (15–15,1 E, 12–12,2 N) à la jonction de deux tuiles : ouest jusqu'à 15,06, est dès 15,04.
+    const ouest = { type: "Polygon", coordinates: [carre(14, 11, 15.06, 13)] };
+    const est = { type: "Polygon", coordinates: [carre(15.04, 11, 16, 13)] };
+    const sc = (
+      id: string,
+      prise: string,
+      geometrie: unknown,
+      nuages = 0,
+      plateforme = "Sentinel-2C",
+    ) => ({
+      id,
+      geometry: geometrie,
+      properties: { datetime: prise, "eo:cloud_cover": nuages, platform: plateforme },
+    });
+    const p = passagesDuCadre(
+      {
+        features: [
+          sc("T33PVP-16", "2026-12-16T09:14:01Z", ouest, 1.2),
+          sc("T33PWP-16", "2026-12-16T09:14:05Z", est, 4.4),
+          sc("T33PVP-11", "2026-12-11T09:13:00Z", ouest), // seule : la moitié du cadre
+          sc("T33PVP-06", "2026-12-06T09:12:00Z", ouest),
+          sc("T33PWP-06", "2026-12-06T09:12:00Z", est, 0, "Sentinel-2B"), // autre satellite
+          sc("sans-date", "jamais", entiere),
+        ],
+      },
+      coins,
+    );
+    assert.equal(p.length, 1, "seul le 16 décembre couvre tout le cadre, par ses deux scènes");
+    assert.equal(p[0]!.jour, "2026-12-16");
+    assert.equal(p[0]!.prise, "2026-12-16T09:14:01Z");
+    assert.equal(p[0]!.nuages, 4.4);
+    assert.equal(p[0]!.satellite, "Sentinel-2C");
+    assert.deepEqual(p[0]!.scenes.map((x) => x.id).sort(), ["T33PVP-16", "T33PWP-16"]);
+    // Une scène entière suffit ; les passages viennent du plus récent au plus ancien.
+    const deux = passagesDuCadre(
+      {
+        features: [
+          sc("ancien", "2026-12-01T09:00:00Z", entiere),
+          sc("recent", "2026-12-15T09:00:00Z", entiere),
+        ],
+      },
+      coins,
+    );
+    assert.deepEqual(
+      deux.map((x) => x.jour),
+      ["2026-12-15", "2026-12-01"],
+    );
+    assert.deepEqual(passagesDuCadre({ features: "rien" }, coins), []);
+    assert.deepEqual(passagesDuCadre(null, coins), []);
+  });
+
+  it("la part nette d'une classification : ni nuage, ni ombre, ni neige, ni vide", () => {
+    // Classes 4, 5, 6, 7 nettes ; 0, 1, 2, 3, 8, 9, 10, 11 masquées ; alpha 0 = sans donnée.
+    const classes = [4, 5, 6, 7, 3, 8, 9, 10, 11, 2, 1, 5];
+    const scl = new Uint8ClampedArray(classes.length * 4);
+    classes.forEach((c, i) => scl.set([c, c, c, i === 11 ? 0 : 255], i * 4));
+    assert.equal(partNette(scl), 4 / 12);
+    assert.equal(partNette(new Uint8ClampedArray(0)), 0);
+    assert.deepEqual(
+      [...CLASSES_MASQUEES].sort((a, b) => a - b),
+      [0, 1, 2, 3, 8, 9, 10, 11],
+    );
+  });
+
+  it("la classification d'une scène : la bande SCL, classes brutes, au plus proche voisin", () => {
+    assert.equal(
+      urlScl("S2C_X", [1, 2, 3, 4]),
+      "https://planetarycomputer.microsoft.com/api/data/v1/item/bbox/1,2,3,4/640x640.png" +
+        "?collection=sentinel-2-l2a&item=S2C_X&assets=SCL&asset_bidx=SCL%7C1&nodata=0&resampling=nearest" +
+        "&coord_crs=epsg%3A3857&dst_crs=epsg%3A3857",
     );
   });
 });
